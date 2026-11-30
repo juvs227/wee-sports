@@ -114,7 +114,10 @@ function render(state: BowlingState): void {
     row.style.setProperty('--player-color', `var(--p${score.player})`);
     const name = document.createElement('th');
     name.scope = 'row';
-    name.textContent = `P${score.player} · ${score.name}`;
+    const seat = document.createElement('span');
+    seat.className = 'bowling-seat';
+    seat.textContent = `P${score.player} · `;
+    name.append(seat, score.name);
     row.append(name);
     score.frames.forEach((rolls, index) => {
       const cell = document.createElement('td');
@@ -390,6 +393,11 @@ for (const label of [
   th.textContent = label;
   el('score-head').append(th);
 }
+const scorecardToggle = el('scorecard-toggle');
+scorecardToggle.onclick = () => {
+  const expanded = scorecardToggle.getAttribute('aria-expanded') === 'true';
+  scorecardToggle.setAttribute('aria-expanded', String(!expanded));
+};
 el('replay').onclick = () => {
   if (!paused) newMatch();
 };

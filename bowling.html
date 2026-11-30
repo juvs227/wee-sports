@@ -6,10 +6,10 @@
       <div id="lane" aria-label="Bowling lane"></div>
       <aside class="match-hud bowling-hud" aria-label="Bowling scoreboard">
         <header class="bowling-heading match-hud__heading">
-          <h1>Scorecard</h1>
+          <h1><button id="scorecard-toggle" type="button" aria-expanded="false" aria-controls="bowling-scores">Scorecard</button></h1>
           <span id="frame-label" class="bowling-pill">10 frames</span>
         </header>
-        <div class="bowling-scores" tabindex="0" role="region" aria-label="Ten-frame bowling scorecard. Scroll horizontally on smaller screens."><table aria-label="Bowling scorecard"><thead><tr id="score-head"><th scope="col">Player</th></tr></thead><tbody id="score-body"></tbody></table></div>
+        <div id="bowling-scores" class="bowling-scores" tabindex="0" role="region" aria-label="Bowling scores"><table aria-label="Bowling scorecard"><thead><tr id="score-head"><th scope="col">Player</th></tr></thead><tbody id="score-body"></tbody></table></div>
         <div class="bowling-hud__footer"><p id="roll-status" role="status">Preparing the lane…</p><p class="scorecard-help">X strike · / spare · … bonus pending</p></div>
       </aside>
       <section id="roll-callout" class="bowling-callout" role="status" aria-live="polite" hidden><span id="callout-player"></span><strong id="callout-title"></strong><p id="callout-detail"></p></section>
