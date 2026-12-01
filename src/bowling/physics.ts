@@ -12,16 +12,10 @@ import {
 import {FULL_RACK} from './match';
 import {BALL_RADIUS} from './ball';
 
-// SI dimensions from the USBC Equipment Specifications manual (October 2025).
-export const LANE = Object.freeze({
-  length: 18.288,
-  width: 1.0541,
-  deckEnd: 19.18,
-  gutterWidth: 0.235,
-});
+import {LANE, PIN_COM, validSettledPins, type SettledPin} from './rack';
 
+export {LANE, PIN_COM, validSettledPins, type SettledPin} from './rack';
 export const PIN_HEIGHT = 0.381;
-export const PIN_COM = 0.145;
 export const FIXED_STEP = 1 / 240;
 export interface RollControls {
   power: number;
@@ -219,6 +213,41 @@ export class BowlingPhysics {
       }
     }
     this.prepareBall();
+  }
+
+  exportSettledPins(ids: readonly number[]): SettledPin[] | null {
+    if (this.active) return null;
+    const pins = this.pins
+      .filter(pin => ids.includes(pin.id))
+      .map(({id, body}) => ({
+        id,
+        position: body.position.toArray() as [number, number, number],
+        quaternion: body.quaternion.toArray() as [
+          number,
+          number,
+          number,
+          number,
+        ],
+        standing: true as const,
+      }));
+    return validSettledPins(pins, ids) ? pins : null;
+  }
+
+  restoreSettledPins(pins: SettledPin[], ids: readonly number[]): boolean {
+    if (this.active || !validSettledPins(pins, ids)) return false;
+    this.resetRack(ids);
+    for (const saved of pins) {
+      const body = this.pins.find(pin => pin.id === saved.id)!.body;
+      body.position.set(...saved.position);
+      body.quaternion.set(...saved.quaternion);
+      body.previousPosition.copy(body.position);
+      body.interpolatedPosition.copy(body.position);
+      body.previousQuaternion.copy(body.quaternion);
+      body.interpolatedQuaternion.copy(body.quaternion);
+      body.aabbNeedsUpdate = true;
+      body.sleep();
+    }
+    return true;
   }
 
   private prepareBall(): void {

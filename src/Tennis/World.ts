@@ -10,6 +10,7 @@ import {createBall} from './components/ball';
 
 import {
   GameLogic,
+  type TennisCheckpoint,
   type TennisGameEvent,
   type TennisSettings,
   type PracticeState,
@@ -70,6 +71,14 @@ export class World {
 
   public getScore(): Score {
     return this.gameLogic.getScore();
+  }
+
+  public checkpoint() {
+    return this.gameLogic.checkpoint();
+  }
+
+  public restoreCheckpoint(value: TennisCheckpoint): boolean {
+    return this.gameLogic.restoreCheckpoint(value);
   }
 
   public setPlayerColors(player1Color?: number, player2Color?: number): void {

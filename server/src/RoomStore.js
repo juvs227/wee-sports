@@ -1,5 +1,5 @@
 import {copySwingDetails} from '../../shared/swingDetails.js';
-import {checkpoint as validateCheckpoint} from '../profiles/validation.js';
+import {checkpoint as validateCheckpoint, validateRoomCheckpoint} from '../profiles/validation.js';
 /**
  * Every lobby the server knows about, with no networking in it.
  *
@@ -73,7 +73,7 @@ export class RoomStore {
   #graceMs;
   #validateCheckpointState;
 
-  constructor({ makeCode = randomCode, maxPlayers = MAX_PLAYERS, now = Date.now, graceMs = RECONNECT_MS, validateCheckpointState = null } = {}) {
+  constructor({ makeCode = randomCode, maxPlayers = MAX_PLAYERS, now = Date.now, graceMs = RECONNECT_MS, validateCheckpointState = validateRoomCheckpoint } = {}) {
     this.#makeCode = makeCode;
     this.#maxPlayers = maxPlayers;
     this.#now = now;
@@ -389,7 +389,10 @@ export class RoomStore {
     if (room.pendingRoll || room.gameState?.phase === 'rolling' || room.gameState?.phase === 'rally') return {ok: false, error: 'unstable-checkpoint'};
     if (!this.#validateCheckpointState) return {ok: false, error: 'unsupported-checkpoint'};
     let encoded;
-    try {this.#validateCheckpointState(context.room, event.payload); encoded = validateCheckpoint(room.sport, event.payload);} catch {return {ok: false, error: 'invalid-checkpoint'};}
+    try {
+      encoded = validateCheckpoint(room.sport, event.payload);
+      this.#validateCheckpointState(context.room, event.payload);
+    } catch {return {ok: false, error: 'invalid-checkpoint'};}
     if (room.checkpoint?.encoded === encoded) return {ok: true, code: room.code, checkpoint: room.checkpoint, duplicate: true};
     if (event.expectedRevision !== (room.checkpoint?.revision ?? 0)) return {ok: false, error: 'revision-conflict', revision: room.checkpoint?.revision ?? 0};
     room.checkpoint = {payload: JSON.parse(encoded), encoded, revision: (room.checkpoint?.revision ?? 0) + 1, saved: false};
@@ -808,7 +811,12 @@ export class RoomStore {
     const room = this.#rooms.get(code);
     if (room?.phase !== PHASES.COUNTDOWN || room.pausedAt !== null || this.#now() < room.deadline) return null;
     this.#clearReady(room);
-    room.savedMatch = null;
+    if (room.savedMatch) {
+      room.savedMatch = null;
+      room.phase = PHASES.GAME;
+      room.deadline = null;
+      return { code };
+    }
     if (!hasTutorial(room.sport) || [...room.players.values()].every(player => player.skipTutorial)) {
       if (room.recoverySource) room.recoverySource.payload = null;
       room.phase = PHASES.AVATARS;
