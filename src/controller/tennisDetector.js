@@ -9,26 +9,16 @@
  * Aim is captured at swing.startMs using the canonical timeSeconds clock.
  */
 
-import {createSwingStream} from './swingStream.js';
-import {createSimpleSwingStream} from './motionGestures.js';
+import {createAccelerationSwingStream} from './swingStream.js';
 import {tennisPower} from './tennisPower.js';
 import {createTennisAim} from '../../shared/tennisAim.js';
 
 export function createTennisDetector({
   hand = 'Right',
-  mode = 'auto',       // 'auto' | 'Forehand' | 'Backhand'
-  response = 'fast',   // 'early' | 'fast' | 'complete'
-  suppressReturns = true,
   sensitivity = 1,
   strengthProfile = null,
 } = {}) {
-  const stream = mode === 'auto'
-    ? createSwingStream(hand, {
-        early: response === 'early',
-        fast: response === 'fast',
-        suppressReturns,
-      })
-    : createSimpleSwingStream(mode);
+  const stream = createAccelerationSwingStream(hand)
 
   const aim = createTennisAim({sensitivity});
 

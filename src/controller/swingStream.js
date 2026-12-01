@@ -1,5 +1,93 @@
 import { classifySwings, predictEarlySwing, SWING_LIMITS } from './classifySwing.js';
 
+// Collects samples while linear acceleration magnitude is above threshold,
+// then classifies at the peak acceleration sample within that window.
+// Uses rotation only at the peak to pick Forehand vs Backhand.
+export function createAccelerationSwingStream(hand = 'Right', {
+  threshold = 25,
+  minRotation = 100, // °/s — filters non-swing linear jolts (e.g. putting phone down)
+} = {}) {
+  let window = [];
+  let recovering = false;
+  let recoveryStartMs = null;
+  const RECOVERY_MS = 400;
+  const pending = [];
+
+  function accMagnitude(sample) {
+    const acc = sample.acceleration;
+    if (!acc || !Number.isFinite(acc.x) || !Number.isFinite(acc.y) || !Number.isFinite(acc.z))
+      return 0;
+    return Math.hypot(acc.x, acc.y, acc.z);
+  }
+
+  function labelFromRotation(sample) {
+    const alpha = sample.rotationAlpha;
+    const beta = sample.rotationBeta;
+    if (!Number.isFinite(alpha) || !Number.isFinite(beta)) return 'Forehand';
+    if (hand === 'Right') {
+      if (beta > 0 && alpha > 0) return 'Forehand';
+      if (alpha < 0) return 'Backhand';
+      return 'Forehand';
+    } else {
+      if (alpha > 0 && beta < 0) return 'Forehand';
+      if (alpha < 0) return 'Backhand';
+      return 'Forehand';
+    }
+  }
+
+  function flush() {
+    if (!window.length) return;
+    const peak = window.reduce((best, s) => accMagnitude(s) > accMagnitude(best) ? s : best);
+    const peakRotation = Math.hypot(
+      peak.rotationAlpha ?? 0,
+      peak.rotationBeta ?? 0,
+      peak.rotationGamma ?? 0,
+    );
+    if (peakRotation >= minRotation) {
+      pending.push({
+        label: labelFromRotation(peak),
+        early: true,
+        complete: false,
+        startMs: window[0].timeMs,
+        peakRotation,
+        detectionDelayMs: peak.timeMs - window[0].timeMs,
+        simple: true,
+      });
+    }
+    window = [];
+  }
+
+  return {
+    push(sample) {
+      const timeMs = sample.timeMs;
+      if (!Number.isFinite(timeMs)) return;
+
+      if (recovering) {
+        if (timeMs - recoveryStartMs >= RECOVERY_MS) {
+          recovering = false;
+          recoveryStartMs = null;
+        }
+        return;
+      }
+
+      const mag = accMagnitude(sample);
+      if (mag >= threshold) {
+        window.push(sample);
+      } else if (window.length) {
+        flush();
+        recovering = true;
+        recoveryStartMs = timeMs;
+      }
+    },
+    analyze() {
+      return pending.splice(0);
+    },
+    get phase() {
+      return recovering ? 'recovering' : window.length ? 'active' : 'ready';
+    },
+  };
+}
+
 // Keep each physical motion window intact until the team's relative-to-peak
 // rest boundary. Fast confirmation can emit sooner, but never opens a second
 // window in the same follow-through. Return filtering uses observed peak times,
