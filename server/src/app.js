@@ -187,7 +187,7 @@ export function createGameServer({ store = new RoomStore(), origins = [], tickMs
     socket.on(EVENTS.HOST_CHECKPOINT, (payload, ack) => {
       const result = store.saveCheckpoint(socket.id, payload);
       if (!result.ok) return reply(ack, result);
-      let status = {saved: false, error: 'profile-storage-unavailable'};
+      let status = {saved: false};
       if (persistence && (!result.duplicate || !result.checkpoint.saved)) {
         try {status = persistence.save(store.sessionContext(socket.id), {payload: result.checkpoint.payload});}
         catch (error) {status = {saved:false,error:error instanceof ProfileError ? error.code : 'profile-storage-unavailable'};}

@@ -1,4 +1,7 @@
 import {playerCapacity} from '../../shared/protocol.js';
+import {BowlingMatch} from '../../src/bowling/match.ts';
+import {validSettledPins} from '../../src/bowling/rack.ts';
+import {ScoreSystem} from '../../src/Tennis/scoreSystem.ts';
 
 export class ProfileError extends Error {
   constructor(code, status = 400) { super(code); this.code = code; this.status = status; }
@@ -78,15 +81,30 @@ export function checkpoint(sport, value) {
           Math.abs(Math.hypot(...pin.quaternion) - 1) > 0.01) fail('invalid-pin');
     }
   } else if (sport === 'tennis') {
-    keys(value, ['version', 'boundary', 'score', 'settings', 'humanOpponent']);
+    keys(value, ['version', 'boundary', 'score', 'settings', 'humanOpponent', 'serveAttempt']);
     if (value.boundary !== 'point' || typeof value.humanOpponent !== 'boolean') fail('unstable-checkpoint');
-    keys(value.score, ['version', 'points', 'sets']);
+    if (value.serveAttempt !== undefined && ![1, 2].includes(value.serveAttempt)) fail('invalid-checkpoint');
+    keys(value.score, ['version', 'points', 'games', 'sets']);
     if (!Array.isArray(value.score.sets) || value.score.sets.length > 3) fail('invalid-checkpoint');
     for (const set of value.score.sets) keys(set, ['player1', 'player2']);
-    keys(value.settings, ['format', 'assistance', 'botDifficulty', 'timingAssist', 'autoMove']);
-    if (value.settings.format !== 'full' || !['beginner', 'standard'].includes(value.settings.assistance) ||
+    keys(value.settings, ['format', 'assistance', 'botDifficulty', 'timingAssist', 'autoMove', 'splitView']);
+    if (!['full', 'quick'].includes(value.settings.format) || !['beginner', 'standard'].includes(value.settings.assistance) ||
+        (value.settings.splitView !== undefined && typeof value.settings.splitView !== 'boolean') ||
         !['beginner', 'standard'].includes(value.settings.botDifficulty) || typeof value.settings.timingAssist !== 'boolean' ||
         typeof value.settings.autoMove !== 'boolean') fail('invalid-state');
   } else fail('unsupported-checkpoint');
   return boundedJson(value);
+}
+
+/** Only keep boundaries that the game's own scoring model can restore for this roster. */
+export function validateRoomCheckpoint(room, payload) {
+  if (room.sport === 'tennis') {
+    if (payload.humanOpponent !== room.players.some(player => player.slot === 1)) fail('wrong-roster');
+    ScoreSystem.fromCheckpoint(payload.score, payload.settings.format);
+    return;
+  }
+  const roster = room.players.map(({slot, name}) => ({player: slot + 1, name})).sort((a, b) => a.player - b.player);
+  const match = BowlingMatch.fromCheckpoint(payload.match, roster);
+  const {pinsStanding} = match.getState();
+  if (!validSettledPins(payload.pins, pinsStanding)) fail('invalid-rack');
 }

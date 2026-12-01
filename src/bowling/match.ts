@@ -18,6 +18,11 @@ export interface BowlingResult {
   strike: boolean;
   spare: boolean;
 }
+export interface BowlingMatchCheckpoint {
+  version: 1;
+  players: Array<Pick<BowlingPlayer, 'player' | 'name'>>;
+  deliveries: number[][];
+}
 export interface BowlingState {
   phase: 'ready' | 'rolling' | 'complete';
   currentPlayer: number | null;
@@ -85,6 +90,7 @@ export class BowlingMatch {
   private standing = [...FULL_RACK];
   private complete = false;
   private lastRoll: BowlingResult | null = null;
+  private deliveries: number[][] = [];
 
   constructor(players: BowlingPlayer[]) {
     if (
@@ -99,6 +105,44 @@ export class BowlingMatch {
     }
     this.participants = players.map(p => ({...p}));
     this.frames = players.map(() => Array.from({length: 10}, () => []));
+  }
+
+  exportCheckpoint(): BowlingMatchCheckpoint {
+    return {
+      version: 1,
+      players: this.participants.map(({player, name}) => ({player, name})),
+      deliveries: this.deliveries.map(remaining => [...remaining]),
+    };
+  }
+
+  static fromCheckpoint(value: unknown, roster?: BowlingPlayer[]): BowlingMatch {
+    const data = value as BowlingMatchCheckpoint;
+    if (
+      data?.version !== 1 ||
+      !Array.isArray(data.players) ||
+      data.players.some(player =>
+        !player || typeof player.name !== 'string' || !player.name.trim() || player.name.length > 80
+      ) ||
+      !Array.isArray(data.deliveries) ||
+      data.deliveries.length > 21 * data.players.length
+    ) {
+      throw new Error('Invalid bowling checkpoint.');
+    }
+    if (roster && (
+      roster.length !== data.players.length ||
+      roster.some(({player, name}, index) =>
+        player !== data.players[index].player || name !== data.players[index].name
+      )
+    )) {
+      throw new Error('Bowling players do not match the saved game.');
+    }
+
+    const match = new BowlingMatch(roster ?? data.players);
+    for (const remaining of data.deliveries) {
+      if (!Array.isArray(remaining)) throw new Error('Invalid saved delivery.');
+      match.record(remaining);
+    }
+    return match;
   }
 
   getState(rolling = false): BowlingState {
@@ -145,6 +189,7 @@ export class BowlingMatch {
         'Invalid pinfall: a delivery cannot add pins to the rack.',
       );
     }
+    this.deliveries.push([...remaining]);
     const pins = this.standing.length - remaining.length;
     const frame = this.frames[this.turn][this.frame];
     const before = [...frame];
