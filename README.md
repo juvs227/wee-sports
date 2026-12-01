@@ -52,6 +52,9 @@ assets; provide a trusted HTTPS origin for phone sensors when using that command
 ## Play
 Check out [User Manual](manuals/USER_MANUAL.md)
 
+## Build a new game
+We give you a motion SDK. You decide how to use it for your game — [how to create a new game](docs/creating-a-game.md).
+
 ## Check changes
 
 ```sh
