@@ -37,20 +37,19 @@ export function createAccelerationSwingStream(hand = 'Right', {
 
   function flush() {
     if (!window.length) return;
-    const peak = window.reduce((best, s) => accMagnitude(s) > accMagnitude(best) ? s : best);
-    const peakRotation = Math.hypot(
-      peak.rotationAlpha ?? 0,
-      peak.rotationBeta ?? 0,
-      peak.rotationGamma ?? 0,
-    );
+    const accPeak = window.reduce((best, s) => accMagnitude(s) > accMagnitude(best) ? s : best);
+    const peakRotation = window.reduce((best, s) => {
+      const r = Math.hypot(s.rotationAlpha ?? 0, s.rotationBeta ?? 0, s.rotationGamma ?? 0);
+      return r > best ? r : best;
+    }, 0);
     if (peakRotation >= minRotation) {
       pending.push({
-        label: labelFromRotation(peak),
+        label: labelFromRotation(accPeak),
         early: true,
         complete: false,
         startMs: window[0].timeMs,
         peakRotation,
-        detectionDelayMs: peak.timeMs - window[0].timeMs,
+        detectionDelayMs: accPeak.timeMs - window[0].timeMs,
         simple: true,
       });
     }
