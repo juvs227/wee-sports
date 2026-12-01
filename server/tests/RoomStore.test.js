@@ -15,6 +15,7 @@ import {
   playerCapacity,
 } from '@wee/shared/protocol.js';
 import { RoomStore } from '@server/src/RoomStore.js';
+import { finishAvatarScene } from './finishAvatarScene.js';
 
 const v = PROTOCOL_VERSION;
 
@@ -55,9 +56,47 @@ test('players take the lowest seat and every join returns the lobby', () => {
   assert.equal(first.slot, 0);
   assert.equal(second.slot, 1);
   assert.deepEqual(second.players, [
-    { slot: 0, name: 'Ada', ready: false, setup: null },
-    { slot: 1, name: 'Bo', ready: false, setup: null },
+    { slot: 0, name: 'Ada', ready: false, setup: null, color: '#3b82f6', racketColor: '#3b82f6', ballColor: '#3b82f6' },
+    { slot: 1, name: 'Bo', ready: false, setup: null, color: '#ef4444', racketColor: '#ef4444', ballColor: '#ef4444' },
   ]);
+});
+
+test('tennis player and racket colors start alike and change independently', () => {
+  const { store, code } = openTutorial([false, true]);
+  for (const step of MOVES) store.tutorialMove('p1', { step: MOVES.indexOf(step) });
+  assert.deepEqual(store.setPlayerColor('p1', { target: 'player', color: '#12AB34' }), { ok: true, code });
+  assert.equal(store.lobby(code).players.find((player) => player.slot === 1).racketColor, '#ef4444');
+  assert.deepEqual(store.setPlayerColor('p1', { target: 'racket', color: '#abcdef' }), { ok: true, code });
+  assert.deepEqual(store.lobby(code).players.find((player) => player.slot === 1), {
+    slot: 1, name: 'P1', ready: false, setup: 'motion', color: '#12ab34',
+    racketColor: '#abcdef', ballColor: '#ef4444',
+  });
+});
+
+test('bowling players can update only their own handedness', () => {
+  const { store, code } = openRoom(new RoomStore(), 'bowling');
+  store.join('a', { v, code, name: 'Ada' });
+  store.join('b', { v, code, name: 'Bo' });
+
+  assert.deepEqual(store.lobby(code).players.map(({ handedness, ...player }) => player), [
+    { slot: 0, name: 'Ada', ready: false, setup: null, color: '#3b82f6', racketColor: '#3b82f6', ballColor: '#3b82f6' },
+    { slot: 1, name: 'Bo', ready: false, setup: null, color: '#ef4444', racketColor: '#ef4444', ballColor: '#ef4444' },
+  ]);
+  assert.deepEqual(store.setHandedness('a', { handedness: 'left' }), {
+    ok: true,
+    code,
+    changed: true,
+  });
+  assert.deepEqual(store.lobby(code).players.map(player => player.handedness ?? 'right'), [
+    'left',
+    'right',
+  ]);
+  assert.deepEqual(store.setHandedness('a', { handedness: 'left' }), {
+    ok: true,
+    code,
+    changed: false,
+  });
+  assert.equal(store.setHandedness('a', { handedness: 'Left' }).error, 'bad-handedness');
 });
 
 for (const sport of ['tennis', 'bowling']) test(`${sport} rejects joins beyond its playing seats, including reserved seats`, () => {
@@ -116,6 +155,24 @@ test('leaving frees the seat for the next player', () => {
   assert.deepEqual(store.lobby(code).players.map((p) => p.name), ['Bo', 'Cy']);
 });
 
+test('bowling players can independently change player and ball colors', () => {
+  const { store, code, clock } = startReadyCheck('bowling');
+  everyoneReady(store);
+  clock.t += COUNTDOWN_MS;
+  store.finishCountdown(code);
+  for (let i = 0; i < playerCapacity('bowling'); i += 1) {
+    store.vote(`p${i}`, { watch: false });
+  }
+  assert.equal(store.lobby(code).phase, PHASES.AVATARS);
+  assert.deepEqual(store.setPlayerColor('p0', { target: 'player', color: '#123456' }), { ok: true, code });
+  assert.deepEqual(store.setPlayerColor('p0', { target: 'ball', color: '#654321' }), { ok: true, code });
+  assert.equal(store.setPlayerColor('p0', { target: 'racket', color: '#ffffff' }).error, 'bad-color');
+  assert.deepEqual(store.lobby(code).players[0], {
+    slot: 0, name: 'P0', ready: false, setup: 'buttons', color: '#123456',
+    racketColor: '#3b82f6', ballColor: '#654321',
+  });
+});
+
 test('the host leaving closes the room and lists who to tell', () => {
   const { store, code } = openRoom();
   store.join('a', { v, code, name: 'Ada' });
@@ -156,6 +213,40 @@ const readyFlags = (store, code) => store.lobby(code).players.map((player) => pl
 
 const COUNTDOWN_MS = COUNTDOWN_SECONDS * 1000;
 const VOTE_MS = VOTE_SECONDS * 1000;
+
+for (const sport of ['tennis', 'bowling']) {
+  test.each(['yes', 'no', 'timeout'])(`${sport} offers the tutorial after avatar choice (%s)`, choice => {
+    const { store, code, clock } = startReadyCheck(sport);
+    const phones = store.lobby(code).players.map(({ slot }) => `p${slot}`);
+    // PhoneReady skips the countdown vote, then sends plain Ready on the avatar screen.
+    for (const phone of phones) store.setReady(phone, { ready: true, skipTutorial: true });
+    store.startGame('p0');
+    clock.t += COUNTDOWN_MS;
+    store.finishCountdown(code);
+    assert.equal(store.lobby(code).phase, PHASES.AVATARS);
+    assert.equal(store.setPlayerColor('p0', { target: 'player', color: '#12ab34' }).ok, true);
+    for (const phone of phones.slice(1)) store.setReady(phone, { ready: true });
+    clock.t += VOTE_MS;
+    assert.equal(store.lobby(code).vote, null);
+    store.setReady('p0', { ready: true });
+    assert.equal(store.lobby(code).phase, PHASES.VOTE);
+    assert.deepEqual(store.lobby(code).vote, { msLeft: VOTE_MS, voted: [] });
+
+    if (choice === 'timeout') {
+      clock.t += VOTE_MS;
+      store.expireVote(code);
+    } else {
+      for (const phone of phones) store.vote(phone, { watch: choice === 'yes' && phone === 'p0' });
+    }
+    if (choice === 'yes') {
+      assert.equal(store.lobby(code).phase, PHASES.TUTORIAL);
+      for (const step of TUTORIAL_MOVES[sport].keys()) store.tutorialMove('p0', { step });
+    }
+    const game = store.lobby(code);
+    assert.equal(game.phase, PHASES.GAME);
+    assert.equal(game.players[0].color, '#12ab34');
+  });
+}
 
 test(`the ready check starts at ${READY_AT_PLAYERS} players and not before`, () => {
   const { store, code } = openRoom();
@@ -331,6 +422,7 @@ test('a bowling Yes teaches aim, a straight roll, and both curves before the gam
     assert.equal(store.lobby(code).phase, PHASES.TUTORIAL);
     assert.equal(store.tutorialMove('p0', { step }).ok, true);
   }
+  finishAvatarScene(store, code, Array.from({length: MAX_PLAYERS}, (_, i) => `p${i}`));
   assert.equal(store.lobby(code).phase, PHASES.GAME);
 });
 
@@ -351,6 +443,7 @@ test('a player leaving during the countdown cancels it and clears the ready flag
     assert.equal(store.lobby(code).phase, PHASES.TUTORIAL);
     assert.equal(store.tutorialMove('p0', { step }).ok, true);
   }
+  finishAvatarScene(store, code, Array.from({length: MAX_PLAYERS}, (_, i) => `p${i}`));
   assert.equal(store.lobby(code).phase, PHASES.GAME);
 });
 
@@ -438,15 +531,18 @@ test('one Yes means the tutorial, and the resolved vote reveals every pick', () 
   assert.deepEqual(lobby.tutorial, { step: 0, moves: TUTORIAL_MOVES.tennis, learners: [1], done: [] });
 });
 
-test('all No skips to the game', () => {
+test('all No skips the tutorial and shows avatars', () => {
   const { store, code } = openVote();
   store.vote('p0', { watch: false });
   store.vote('p1', { watch: false });
-  assert.equal(store.lobby(code).phase, PHASES.GAME);
+  assert.equal(store.lobby(code).phase, PHASES.AVATARS);
   assert.equal(store.lobby(code).tutorial, null);
+  store.setReady('p0', { ready: true });
+  assert.deepEqual(store.setReady('p1', { ready: true }), { ok: true, code, gameStarted: true });
+  assert.equal(store.lobby(code).phase, PHASES.GAME);
 });
 
-test('on timeout, non-voters count as No, and not a moment early', () => {
+test('on timeout, non-voters count as No and show avatars', () => {
   const { store, code, clock } = openVote();
   store.vote('p0', { watch: false });
   clock.t += VOTE_MS - 1;
@@ -454,8 +550,11 @@ test('on timeout, non-voters count as No, and not a moment early', () => {
   clock.t += 1;
   assert.deepEqual(store.expireVote(code), { code });
   const lobby = store.lobby(code);
-  assert.equal(lobby.phase, PHASES.GAME);
+  assert.equal(lobby.phase, PHASES.AVATARS);
   assert.deepEqual(lobby.vote.picks, [{ slot: 0, pick: PICKS.NO }, { slot: 1, pick: PICKS.NONE }]);
+  store.setReady('p0', { ready: true });
+  assert.deepEqual(store.setReady('p1', { ready: true }), { ok: true, code, gameStarted: true });
+  assert.equal(store.lobby(code).phase, PHASES.GAME);
   // A stale tick after the vote resolved is harmless.
   assert.equal(store.expireVote(code), null);
 });
@@ -547,6 +646,9 @@ test('after the last step the game starts', () => {
     assert.equal(store.lobby(code).phase, PHASES.TUTORIAL);
     assert.equal(store.tutorialMove('p1', { step }).advanced, true);
   }
+  assert.equal(store.lobby(code).phase, PHASES.AVATARS);
+  store.setReady('p0', { ready: true });
+  assert.deepEqual(store.setReady('p1', { ready: true }), { ok: true, code, gameStarted: true });
   const lobby = store.lobby(code);
   assert.equal(lobby.phase, PHASES.GAME);
   assert.equal(lobby.tutorial, null);
@@ -604,6 +706,8 @@ test('game input waits until the tutorial is over', () => {
   const stroke = { type: 'swing', id: 'one', gameId: store.lobby(code).gameId, label: 'Forehand', hand: 'Right', netNormal: [0, 0, 1], swingNormal: [1, 0, 0] };
   assert.equal(store.swingTarget('p0', stroke).error, 'not-playing');
   for (let step = 0; step < MOVES.length; step += 1) store.tutorialMove('p0', { step });
+  store.setReady('p0', { ready: true });
+  store.setReady('p1', { ready: true });
   const result = store.swingTarget('p0', stroke);
   assert.equal(result.ok, true);
   assert.deepEqual(result.event.netNormal, stroke.netNormal);
@@ -627,6 +731,7 @@ test('an active tennis game rejects mid-game joining', () => {
   store.finishCountdown(code);
   clock.t += VOTE_MS;
   store.expireVote(code);
+  store.setReady('p0', { ready: true });
   assert.equal(store.lobby(code).phase, PHASES.GAME);
   assert.deepEqual(store.join('late', { v, code, name: 'Late' }), { ok: false, error: ERRORS.IN_PROGRESS });
 });
@@ -655,6 +760,7 @@ test('one phone can ready, start tennis, and reconnect without extra players', (
   clock.t += COUNTDOWN_MS;
   store.finishCountdown(code);
   assert.equal(store.vote('solo', { watch: false }).resolved, true);
+  store.setReady('solo', { ready: true });
   store.disconnect('solo');
   assert.equal(store.lobby(code).paused, true);
   assert.equal(store.resume('back', { v, code, role: 'player', token: seat.token }).phase, PHASES.GAME);
@@ -693,6 +799,7 @@ test('setup gates readiness, cancels a countdown, and pauses a running match unt
   store.setReady('p0', { ready: true }); store.setReady('p1', { ready: true }); store.startGame('p0');
   now += 5000; store.finishCountdown(code);
   now += VOTE_MS; store.expireVote(code);
+  store.setReady('p0', { ready: true }); store.setReady('p1', { ready: true });
   store.setSetup('p1', { setup: null });
   assert.equal(store.lobby(code).paused, true);
   assert.deepEqual(store.lobby(code).setupPending, ['Red']);

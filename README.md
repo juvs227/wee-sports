@@ -50,35 +50,7 @@ does not provide phone motion access. `npm run play` builds and serves productio
 assets; provide a trusted HTTPS origin for phone sensors when using that command.
 
 ## Play
-
-1. Choose Tennis or Bowling on the TV.
-2. Join from a phone with a playing name. Use motion or touch controls.
-3. Player one starts the game when the controllers are ready. Motion setup
-   completes automatically after fresh sensor readings. Settings, pause, sound
-   and changing sports are in the controller tools.
-
-Tennis supports one player against a bot or two players, with assisted positioning,
-racket contact detection and court-targeted shots. This foundation branch preserves
-the team's current tennis rules; PR 2 adds the scoring upgrade. Bowling supports
-one to eight players and uses ten-frame scoring. Aim with the phone, then swing to
-release the ball, or use the touch controls. Post-release spin is disabled for now;
-there is no extra steering step after the ball leaves your hand.
-
-Shared room membership authenticates input; old or duplicate actions cannot
-become a new swing or roll after reconnect. The browser tennis controller can use
-a private WebRTC data channel with the same server-authorized room boundaries and
-a Socket.IO fallback.
-
-### Tennis keyboard controls
-
-- **J / K:** backhand / forehand swing.
-- **Space:** serve when it is your turn.
-- **B / Shift+B:** feed a practice ball.
-- **N / Shift+N:** feed the bot.
-- **H:** toggle debug hitboxes and location indicators.
-
-Player positioning is assisted by default; manual movement keys do not override
-that assistance.
+Check out [User Manual](manuals/USER_MANUAL.md)
 
 ## Check changes
 
@@ -98,4 +70,4 @@ still require device testing.
 See the [test-writing walkthrough](TESTING.md), [testing guide](manuals/TESTING.md),
 [version-control guide](manuals/VERSION_CONTROL.md),
 [bug-tracking guide](manuals/BUG_TRACKING.md), [build guide](manuals/BUILD.md),
-[CI guide](manuals/CI.md) and [four-branch plan](docs/pr-stack.md).
+[CI guide](manuals/CI.md), [assets guide](manuals/ASSETS.md) and [four-branch plan](docs/pr-stack.md).

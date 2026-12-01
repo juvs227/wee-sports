@@ -3,15 +3,19 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 body { margin: 0; background: #203a32; color: var(--text); font-family: var(--font); }
 #bowling-app { position: relative; width: 100%; height: 100dvh; min-height: 0; overflow: hidden; }
 #lane { position: absolute; inset: 0; overflow: hidden; }
-.bowling-hud { width: min(1040px, calc(100% - 32px)); border-radius: 15px; padding: 9px 12px 8px; backdrop-filter: blur(12px); }
+.bowling-hud { --hud-inset: max(18px, env(safe-area-inset-left)); left: var(--hud-inset); transform: none; width: min(1040px, calc(100% - var(--hud-inset) - max(12px, env(safe-area-inset-right)))); border-radius: 15px; padding: 9px 12px 8px; backdrop-filter: blur(12px); }
 .bowling-embedded .bowling-hud { top: max(54px, calc(env(safe-area-inset-top) + 48px)); }
 .bowling-heading { gap: 8px; margin-bottom: 7px; }
 .bowling-heading h1 { margin: 0; color: var(--accent-ink); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; line-height: 1.3; font-weight: 900; }
+#bowling-app #scorecard-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 5px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+#scorecard-toggle::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+#scorecard-toggle[aria-expanded='true']::after { transform: translateY(2px) rotate(225deg); }
+#bowling-app #scorecard-toggle:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 .bowling-pill { color: var(--text-muted); font-weight: 800; white-space: nowrap; font-size: 11px; font-variant-numeric: tabular-nums; }
 .bowling-hud__footer { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 16px; margin-top: 5px; }
 .bowling-hud #roll-status { margin: 0; font-size: 11px; font-weight: 800; overflow-wrap: anywhere; }
 .bowling-hud .scorecard-help { margin: 0; color: var(--text-muted); font-size: 9px; }
-.bowling-scores { overflow: auto; max-height: min(280px, 33dvh); border-radius: 7px; border: 1px solid var(--border-strong); background: var(--surface); scrollbar-width: thin; overscroll-behavior: contain; }
+.bowling-scores { overflow: auto; max-height: min(65dvh, calc(100dvh - 144px)); border-radius: 7px; border: 1px solid var(--border-strong); background: var(--surface); scrollbar-width: thin; overscroll-behavior: contain; }
 .bowling-scores table { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 100%; min-width: 730px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
 .bowling-scores thead th { position: sticky; top: 0; z-index: 2; padding: 4px; height: 24px; background: var(--surface-sunk); color: var(--text-muted); font-size: 10px; }
 .bowling-scores thead th:first-child { width: 132px; left: 0; z-index: 3; text-align: left; padding-left: 10px; }
@@ -27,6 +31,29 @@ body { margin: 0; background: #203a32; color: var(--text); font-family: var(--fo
 .bowling-marks > span + span { border-left: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); }
 .bowling-marks .bowling-mark--strike, .bowling-marks .bowling-mark--spare { color: var(--accent-ink); background: var(--accent-soft); font-weight: 900; }
 .bowling-scores .bowling-total { position: sticky; right: 0; z-index: 1; background: var(--surface); font-size: 21px; font-weight: 900; vertical-align: middle; }
+
+/* The compact view uses the same live name and total cells as the full card. */
+.bowling-hud:has(#scorecard-toggle[aria-expanded='false']) {
+  width: min(clamp(148px, 14vw, 210px), calc(100% - 2 * var(--hud-inset)));
+  padding: 4px 8px 7px;
+  border-radius: 12px;
+  border-color: #efffe433;
+  background: #132c26f2;
+  color: #f1f7eb;
+
+  .bowling-heading { margin-bottom: 2px; }
+  .bowling-heading h1 { flex: 1; color: #d5f487; }
+  #scorecard-toggle { width: 100%; justify-content: space-between; }
+  .bowling-scores { border: 0; max-height: 43dvh; background: transparent; }
+  .bowling-scores table { min-width: 0; table-layout: auto; }
+  .bowling-scores tr > :not(:first-child, :last-child), .bowling-seat, .scorecard-help { display: none; }
+  .bowling-scores thead, &:has(tbody tr) :is(#frame-label, .bowling-hud__footer) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .bowling-scores tbody th, .bowling-scores .bowling-total { height: 27px; padding: 3px 7px; border-top-color: #ffffff1c; background: transparent; color: inherit; }
+  .bowling-scores tbody th { max-width: 0; font-size: 13px; }
+  .bowling-scores .bowling-total { width: 1%; white-space: nowrap; border-left: 0; text-align: right; font-size: 15px; }
+  .bowling-scores tr[data-active='true'] > :is(th, .bowling-total) { background: #d5f48716; }
+  .bowling-scores tr[data-active='true'] .bowling-total { color: #dcf99a; }
+}
 .bowling-callout { position: absolute; z-index: 5; left: 50%; top: 49%; transform: translate(-50%, -50%); min-width: 260px; max-width: calc(100% - 32px); padding: 17px 36px 21px; border: 1px solid #d2f78b; border-radius: 23px; background: #132e27ed; box-shadow: 0 12px 50px #00170c55; text-align: center; color: #f1ffe8; pointer-events: none; animation: bowling-call-in 240ms ease-out; }
 .bowling-callout[hidden] { display: none; }
 .bowling-callout > span { display: block; max-width: 290px; overflow-wrap: anywhere; color: #d8ebd6; font-size: 13px; font-weight: 800; }
@@ -46,7 +73,7 @@ body { margin: 0; background: #203a32; color: var(--text); font-family: var(--fo
 .bowling-controls input { width: 110px; accent-color: var(--accent-ink); }
 #bowling-app:has(#local-controls:not([hidden])) .bowling-help { display: none; }
 @media (max-width: 540px) {
-  .bowling-hud { width: calc(100% - 14px); padding: 7px 8px; }
+  .bowling-hud { padding: 7px 8px; }
   .bowling-embedded .bowling-hud { top: max(48px, calc(env(safe-area-inset-top) + 44px)); }
   .bowling-heading { margin-bottom: 5px; }
   .bowling-pill, .bowling-help { font-size: 10px; }
@@ -55,4 +82,5 @@ body { margin: 0; background: #203a32; color: var(--text); font-family: var(--fo
   .bowling-scores tbody th { font-size: 10px; }
   .bowling-hud .scorecard-help { font-size: 8px; }
 }
+@media (max-width: 760px) { .bowling-hud { --hud-inset: max(12px, env(safe-area-inset-left)); } }
 @media (prefers-reduced-motion: reduce) { .bowling-callout { animation: none; } }

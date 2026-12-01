@@ -114,7 +114,10 @@ function render(state: BowlingState): void {
     row.style.setProperty('--player-color', `var(--p${score.player})`);
     const name = document.createElement('th');
     name.scope = 'row';
-    name.textContent = `P${score.player} · ${score.name}`;
+    const seat = document.createElement('span');
+    seat.className = 'bowling-seat';
+    seat.textContent = `P${score.player} · `;
+    name.append(seat, score.name);
     row.append(name);
     score.frames.forEach((rolls, index) => {
       const cell = document.createElement('td');
@@ -221,7 +224,7 @@ function render(state: BowlingState): void {
       : {}),
   });
 }
-function create(players: Array<{player: number; name: string}>): void {
+function create(players: Array<{player: number; name: string; color?: string; ballColor?: string}>): void {
   callouts.reset();
   complete = false;
   clearCallout();
@@ -279,13 +282,21 @@ function receive(event: MessageEvent): void {
       if (world && wasPaused !== paused) render(world.getState());
       return;
     }
+    const players = (Array.isArray(data.players) ? data.players : []).map(
+      (p: {slot: number; name: string; color?: string; ballColor?: string; handedness?: 'left' | 'right'}) => ({
+        player: p.slot + 1,
+        name: p.name,
+        color: p.color,
+        ballColor: p.ballColor ?? p.color,
+        handedness: p.handedness === 'left' ? 'left' : 'right',
+      }),
+    );
+    if (world && gameId === data.gameId) {
+      for (const player of players) {
+        world.setPlayerHandedness(player.player, player.handedness);
+      }
+    }
     if (!world || gameId !== data.gameId) {
-      const players = (Array.isArray(data.players) ? data.players : []).map(
-        (p: {slot: number; name: string}) => ({
-          player: p.slot + 1,
-          name: p.name,
-        }),
-      );
       if (!players.length) return;
       audioEvent('roll-end');
       world?.dispose();
@@ -382,6 +393,11 @@ for (const label of [
   th.textContent = label;
   el('score-head').append(th);
 }
+const scorecardToggle = el('scorecard-toggle');
+scorecardToggle.onclick = () => {
+  const expanded = scorecardToggle.getAttribute('aria-expanded') === 'true';
+  scorecardToggle.setAttribute('aria-expanded', String(!expanded));
+};
 el('replay').onclick = () => {
   if (!paused) newMatch();
 };
