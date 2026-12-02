@@ -25,7 +25,6 @@ export function createBowlingDetector({sensitivity = 1} = {}) {
 
   return {
     push(sample, emit) {
-      const prevPhase = gate.phase;
       const result = gate.push(sample, {active, turnKey, aim: lastLiveAim ?? 0});
 
       // Update live aim while positioning (gate not yet locked).
