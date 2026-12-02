@@ -50,7 +50,7 @@ export function createOrientationSource({
             onReading(arr, qrot(arr, [0, 0, 1]));
           });
           sensor.addEventListener('error', () => {
-            try { sensor.stop(); } catch {}
+            try { sensor.stop(); } catch { /* empty */ }
             sensor = null;
             if (active) startFusion();
           });
@@ -65,7 +65,7 @@ export function createOrientationSource({
     },
     stop() {
       active = false;
-      try { sensor?.stop(); } catch {}
+      try { sensor?.stop(); } catch { /* empty */ }
       sensor = null;
       fusion?.stop();
       fusion = null;

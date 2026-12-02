@@ -123,18 +123,5 @@ test('a roll without a rest first does not count, like in a match', () => {
   assert.deepEqual(feed(createTutorialDetector('bowling', 'straight'), [...moving, ...rest(5)]), []);
 });
 
-/** A teammate's recorded swings, converted the way the controller converts live motion. */
-function recording(name) {
-  const parsed = JSON.parse(readFileSync(new URL(`../fixtures/team-motion/${name}.json`, import.meta.url)));
-  return (parsed.samples ?? parsed).map((sample, sequence) =>
-    toLegacyMotionSample(
-      normalizeWebMotion(
-        { rotationRate: { alpha: sample.rotationAlpha, beta: sample.rotationBeta, gamma: sample.rotationGamma } },
-        { timeSeconds: sample.timeMs / 1000, sequence },
-      ),
-    ),
-  );
-}
-
 // delete recording test, because doesn't match acceleration data
 // NOTE: we should come up with new recordings

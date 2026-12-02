@@ -3,19 +3,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { Server } from 'socket.io';
-import { networkInterfaces } from 'node:os';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const PORT = 3002;
-
-function localIP() {
-  for (const ifaces of Object.values(networkInterfaces())) {
-    for (const i of ifaces) {
-      if (i.family === 'IPv4' && !i.internal) return i.address;
-    }
-  }
-  return 'localhost';
-}
 
 const http = createServer((req, res) => {
   const url = req.url.split('?')[0];
@@ -37,8 +27,4 @@ io.on('connection', socket => {
   socket.onAny((event, data) => socket.broadcast.emit(event, data));
 });
 
-const ip = localIP();
-http.listen(PORT, '0.0.0.0', () => {
-  console.log(`\nComputer viewer: http://localhost:${PORT}`);
-  console.log(`Phone:           http://${ip}:${PORT}/phone\n`);
-});
+http.listen(PORT, '0.0.0.0', () => {});
