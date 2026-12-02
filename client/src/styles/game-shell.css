@@ -42,6 +42,7 @@
 }
 .game-session__identity,
 .game-session__actions { display: flex; align-items: center; gap: 16px; }
+.game-session .tv-sound-controls { pointer-events: auto; }
 .game-session__brand { color: #d5f487; font-size: 1.6rem; font-weight: 900; letter-spacing: -0.08em; }
 .game-session__identity h1 { margin: 0; font-size: 1rem; font-weight: 800; }
 .game-session__room { font-size: 0.7rem; letter-spacing: 0.16em; color: #e4f2df; text-shadow: 0 1px 4px #132c27; }
