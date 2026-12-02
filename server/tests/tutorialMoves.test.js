@@ -1,7 +1,5 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { normalizeWebMotion, toLegacyMotionSample } from '@wee/shared/motion.js';
 import {
   AIM_TILT,
   STRAIGHT_SPIN,
