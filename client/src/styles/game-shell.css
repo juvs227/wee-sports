@@ -121,7 +121,8 @@
 .game-countdown .game-countdown__number {display:block;font-size:clamp(128px,42vmin,480px);line-height:1;font-weight:900;letter-spacing:-.035em;color:var(--text);}
 .game-countdown__hint {font-size:clamp(14px,2.2vmin,28px);color:var(--text-muted);margin:0;}
 
-.tv-debug-toggle {
+.game-session .tv-debug-toggle {
+  display: none;
   position: absolute;
   top: 8px;
   right: 8px;
