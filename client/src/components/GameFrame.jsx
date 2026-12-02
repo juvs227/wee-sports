@@ -182,7 +182,8 @@ export function GameFrame({ code, controller = false, controllerIntent = null, o
             setSaveIssue('Progress changed in another TV session. Reload to recover the saved game.'); return;
           }
           if (result.ok) checkpointRevision.current = result.revision;
-          setSaveIssue(result.ok && (result.saved || sport === 'tennis') ? '' : 'Progress is not saved to disk. Keep the TV open.');
+          setSaveIssue(!result.ok ? 'Could not save this turn to the lobby.' :
+            result.error ? 'Progress is saved in this lobby. The profile save failed.' : '');
         });
       } else if (controller && data?.type === 'wee:player-game-command' && isGameCommand(data.command, sport)) {
         const result = !ready.current || !playing || paused || data.command.gameId !== gameId ? {ok:false,error:'not-playing'}

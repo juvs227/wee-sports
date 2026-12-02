@@ -7,7 +7,7 @@ import { JoinBox } from '../components/JoinBox.jsx';
 import { CreateTile, SportTile } from '../components/SportTile.jsx';
 import { ThemeToggle } from '../components/ThemeToggle.jsx';
 import { errorText } from '../lib/errors.js';
-import { request, useConnection } from '../lib/socket.js';
+import { request, socket, useConnection } from '../lib/socket.js';
 import { saveToken, lastHostRoom } from '../lib/reconnect.js';
 import { SPORTS } from '../lib/sports.js';
 import {createControllerCapabilities} from '../../../shared/controllerCapabilities.js';
@@ -23,6 +23,8 @@ export default function Home() {
   const connection = useConnection();
   const [opening, setOpening] = useState(null);
   const openingRef = useRef(false);
+  const [confirmation, setConfirmation] = useState(null);
+  const dialog = useRef(null);
   const mounted = useRef(false);
   const lastRoom = lastHostRoom();
   useEffect(() => {
@@ -31,12 +33,28 @@ export default function Home() {
   }, []);
   /** { sport, message } for the last failed attempt to open a lobby. */
   const [failure, setFailure] = useState(null);
+  useEffect(() => {
+    if (confirmation) dialog.current.showModal();
+  }, [confirmation]);
 
-  async function host(sport) {
+  function play(sport) {
+    const room = lastHostRoom();
+    if (room) {
+      setConfirmation({sport, room});
+    } else {
+      void host(sport);
+    }
+  }
+
+  async function host(sport, previousRoom) {
     if (!sport.open || openingRef.current || connection !== 'online') return;
     openingRef.current = true;
     setOpening(sport.id);
     setFailure(null);
+    if (previousRoom) {
+      // Release this tab's old host connection before creating a separate lobby.
+      socket.emit(EVENTS.SESSION_AWAY, {code: previousRoom});
+    }
     const result = await request(EVENTS.HOST_CREATE, {v: PROTOCOL_VERSION, sport: sport.id, capabilities: createControllerCapabilities({buttons: true})});
     openingRef.current = false;
     if (mounted.current) setOpening(null);
@@ -98,11 +116,21 @@ export default function Home() {
                 sport={sport}
                 state={tileState(sport)}
                 error={failure?.sport === sport.id ? failure.message : null}
-                onPlay={() => host(sport)}
+                onPlay={() => play(sport)}
               />
             ))}
             <CreateTile />
           </div>
+          <dialog ref={dialog} className="phone-start-confirm" aria-labelledby="new-lobby-title"
+            aria-describedby="new-lobby-description" onClose={() => setConfirmation(null)}>
+            <h2 id="new-lobby-title">Start a new {confirmation?.sport.name} lobby?</h2>
+            <p id="new-lobby-description">You last hosted room <strong>{confirmation?.room}</strong>. Players will need a new room code to join you.</p>
+            <button type="button" className="btn btn--ghost" autoFocus onClick={() => dialog.current.close()}>Cancel</button>
+            <button type="button" className="btn btn--primary" disabled={!confirmation || connection !== 'online'} onClick={() => {
+              dialog.current.close();
+              void host(confirmation.sport, confirmation.room);
+            }}>Start new lobby</button>
+          </dialog>
         </section>
 
         <HowItWorks />

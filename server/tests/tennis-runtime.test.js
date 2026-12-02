@@ -15,6 +15,8 @@ vi.mock('@wee/src/Tennis/World', () => ({ World: class {
     this.setPlayerRacketColors = vi.fn();
     this.setSplitScreen = vi.fn(); this.startRound = vi.fn();
     this.settings = { autoMove: true, timingAssist: true, assistance: 'standard', botDifficulty: 'standard', format: 'full' };
+    this.checkpoint = vi.fn(() => null);
+    this.restoreCheckpoint = vi.fn();
     this.configure = vi.fn(settings => Object.assign(this.settings, settings));
     this.startPractice = vi.fn(); this.stopPractice = vi.fn();
     this.ball = { userData: { isWaitingForServe: true } };
@@ -65,6 +67,29 @@ const state = overrides => listeners.get('message')({ source: parent, origin: lo
 const command = (payload, event = {}) => listeners.get('message')({ source: parent, origin: location.origin,
   data: { type: 'wee:game-command', command: { id: 'command-1', gameId: 'solo-match', ...payload } }, ...event });
 const commandResults = () => parent.postMessage.mock.calls.filter(([message]) => message.type === 'wee:game-command-result').map(([message]) => message);
+
+test('the TV publishes a point once and restores its checkpoint before resuming', async () => {
+  await import('@wee/src/main.ts');
+  const boundary = {version: 1, boundary: 'point', humanOpponent: false, serveAttempt: 2,
+    score: {version: 1, points: [1, 0], games: [0, 1], sets: []}, settings: runtime.world.settings};
+  runtime.world.checkpoint.mockReturnValue(boundary);
+  state({});
+  vi.advanceTimersByTime(500);
+  const checkpoints = () => parent.postMessage.mock.calls.map(([m]) => m).filter(m => m.type === 'wee:game-checkpoint');
+  expect(checkpoints()).toHaveLength(1);
+  const payload = checkpoints()[0].payload;
+  expect(payload).toMatchObject({...boundary, settings: {...boundary.settings, splitView: true}});
+  state({paused: true});
+  runtime.world.restoreCheckpoint.mockReturnValue(true);
+  const post = (type, gameId) => listeners.get('message')({source: parent, origin: location.origin, data: {type, gameId, payload}});
+  post('wee:restore-checkpoint', 'other-match');
+  expect(runtime.world.restoreCheckpoint).not.toHaveBeenCalled();
+  post('wee:restore-checkpoint', 'solo-match');
+  expect(runtime.world.restoreCheckpoint).toHaveBeenCalledWith(payload);
+  expect(parent.postMessage).toHaveBeenCalledWith({type: 'wee:restore-checkpoint-result', gameId: 'solo-match', ok: true}, location.origin);
+  post('wee:checkpoint-request', 'solo-match');
+  expect(checkpoints()).toHaveLength(2);
+});
 
 test('serving indicators switch filled and outlined states with accessible labels', async () => {
   await import('@wee/src/main.ts');

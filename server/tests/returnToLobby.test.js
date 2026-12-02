@@ -45,6 +45,45 @@ function fixture(sport = 'tennis', count = 2) {
   return {store, room, seats, clock, start};
 }
 
+for (const sport of ['bowling', 'tennis']) {
+  test(`${sport}: Continue restores the last completed turn and New game clears it`, () => {
+    const {store, room, clock, start} = fixture(sport, 1);
+    const gameId = start();
+    const payload = sport === 'tennis'
+      ? {version: 1, boundary: 'point', humanOpponent: false, serveAttempt: 2,
+          score: {version: 1, points: [1, 2], games: [0, 0], sets: []},
+          settings: {format: 'quick', assistance: 'standard', botDifficulty: 'standard', timingAssist: false, autoMove: true}}
+      : {version: 1, boundary: 'settled', match: {version: 1, players: [{player: 1, name: 'Player 1'}], deliveries: [[7]]},
+          pins: [{id: 7, standing: true, position: [-0.45, 0.145, 19.08], quaternion: [0, 0, 0, 1]}], settings: {aim: 0.2}};
+    const {hostEpoch, inputGeneration} = store.lobby(room.code);
+    const save = {gameId, hostEpoch, generation: inputGeneration, sport, rulesVersion: 1, checkpointVersion: 1, expectedRevision: 0, payload};
+    assert.equal(store.saveCheckpoint('tv', save).ok, true);
+    const wrongRoster = sport === 'tennis' ? {...payload, humanOpponent: true} : {...payload, pins: []};
+    assert.equal(store.saveCheckpoint('tv', {...save, expectedRevision: 1, payload: wrongRoster}).error, 'invalid-checkpoint');
+
+    assert.equal(store.setGameState('tv', sport === 'tennis'
+      ? {gameId, phase: 'rally', server: 1, winner: null}
+      : {gameId, phase: 'rolling', currentPlayer: 1, frame: 1}).ok, true);
+    assert.equal(store.saveCheckpoint('tv', save).error, 'unstable-checkpoint');
+    assert.equal(store.returnToLobby('p1', {gameId}, 'player').ok, true);
+    assert.equal(store.lobby(room.code).resumeGame.gameId, gameId);
+    store.setReady('p1', {ready: true});
+    assert.equal(store.resolveMatch('tv', {gameId, choice: 'continue'}).ok, true);
+    clock.now += 5000;
+    store.finishCountdown(room.code);
+    const resumed = store.lobby(room.code);
+    assert.equal(resumed.phase, PHASES.GAME);
+    assert.equal(resumed.gameId, gameId);
+    assert.deepEqual(store.recovery('tv', {gameId, hostEpoch: resumed.hostEpoch}).checkpoint.payload, payload);
+    assert.equal(store.saveCheckpoint('tv', save).error, 'wrong-generation');
+
+    assert.equal(store.returnToLobby('tv', {gameId}).ok, true);
+    assert.equal(store.resolveMatch('tv', {gameId, choice: 'new'}).ok, true);
+    assert.notEqual(start(), gameId);
+    assert.equal(store.lobby(room.code).recovery.available, false);
+  });
+}
+
 for (const sport of ['tennis', 'bowling'])
   for (const role of ['host', 'player']) {
     test(`${sport}: ${role} returns everyone with their seats/setup intact and requires a fresh ready check`, () => {

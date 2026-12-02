@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {BowlingPhysics, FIXED_STEP, LANE, RollControls, RollSettlement} from '../src/bowling/physics';
 import {BowlingMatch} from '../src/bowling/match';
+import {BowlingWorld} from '../src/bowling/World';
 
 function finish(physics: BowlingPhysics, controls: RollControls): RollSettlement {
   expect(physics.roll(controls)).toBe(true);
@@ -51,6 +52,39 @@ describe('rigid-body bowling', () => {
     for (const pin of physics.pins) expect(pin.body.position).toEqual(positions.get(pin.id));
     physics.resetRack();
     expect(physics.standingPins()).toHaveLength(10);
+  });
+
+  it('resumes a multiplayer scorecard, turn, aim and off-spot pins in a fresh world', () => {
+    const players = [
+      {player: 1, name: 'Ace', color: '#123456'},
+      {player: 2, name: 'Bee', ballColor: '#abcdef'},
+    ];
+    function lane() {
+      const match = new BowlingMatch(players);
+      const physics = new BowlingPhysics();
+      const world = Object.create(BowlingWorld.prototype) as BowlingWorld;
+      Object.assign(world, {players, match, physics, aim: 0, aimLine: {visible: true},
+        ballController: {setColor() {}}, syncBodies() {}, render() {},
+        setAim(aim: number) {Object.assign(world, {aim});}});
+      return {match, physics, world};
+    }
+    const active = lane();
+    active.match.record([7, 10]);
+    active.match.record([10]);
+    active.match.record([4, 9]);
+    active.physics.sweep([4, 9]);
+    active.physics.pins[0].body.position.x += 0.013;
+    active.world.setAim(-0.3);
+    const checkpoint = active.world.exportCheckpoint()!;
+    expect(checkpoint.match.players).toEqual(players.map(({player, name}) => ({player, name})));
+    const resumed = lane();
+    const tippedPins = checkpoint.pins.map(pin => ({...pin, quaternion: [1, 0, 0, 0]}));
+    expect(resumed.world.restoreCheckpoint({...checkpoint, pins: tippedPins})).toBe(false);
+    expect(resumed.world.getState().pinsStanding).toHaveLength(10);
+    expect(resumed.world.restoreCheckpoint(JSON.parse(JSON.stringify(checkpoint)))).toBe(true);
+    expect(resumed.world.getState()).toEqual(active.world.getState());
+    expect(resumed.world.getState()).toMatchObject({currentPlayer: 2, ball: 2, pinsStanding: [4, 9]});
+    expect(resumed.world.exportCheckpoint()).toEqual(checkpoint);
   });
 
   it('rejects a duplicate delivery and invalid input, with no simulation progress while idle', () => {

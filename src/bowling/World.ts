@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import {BowlingMatch, BowlingPlayer, BowlingState} from './match';
+import {BowlingMatch, BowlingMatchCheckpoint, BowlingPlayer, BowlingState} from './match';
 import {createBall, type BallController} from './ball';
-import {BowlingPhysics, LANE, PIN_COM, pinSpot, RollControls, RollSettlement, validRoll} from './physics';
+import {BowlingPhysics, LANE, PIN_COM, pinSpot, RollControls, RollSettlement, SettledPin, validRoll} from './physics';
 import {createPlayer as createBowlingPlayer, type PlayerController} from './player';
 
 import { Line2 } from 'three/addons/lines/Line2.js';
@@ -11,6 +11,13 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 export type { BowlingPlayer, BowlingState } from './match';
 export interface BowlingRoll extends RollControls {
   player: number;
+}
+export interface BowlingCheckpoint {
+  version: 1;
+  boundary: 'settled';
+  match: BowlingMatchCheckpoint;
+  pins: SettledPin[];
+  settings: {aim: number};
 }
 export type BowlingSoundEvent =
   | 'release'
@@ -152,6 +159,45 @@ export class BowlingWorld {
 
   getState(): BowlingState {
     return this.match.getState(this.rolling);
+  }
+
+  exportCheckpoint(): BowlingCheckpoint | null {
+    if (this.rolling || this.disposed) return null;
+    const pins = this.physics.exportSettledPins(this.match.getState().pinsStanding);
+    if (!pins) return null;
+    return {
+      version: 1,
+      boundary: 'settled',
+      match: this.match.exportCheckpoint(),
+      pins,
+      settings: {aim: this.aim},
+    };
+  }
+
+  restoreCheckpoint(value: unknown): boolean {
+    const data = value as BowlingCheckpoint;
+    if (
+      this.rolling || this.disposed ||
+      data?.version !== 1 || data.boundary !== 'settled' ||
+      !Number.isFinite(data.settings?.aim) || Math.abs(data.settings.aim) > 1
+    ) return false;
+    let match: BowlingMatch;
+    try {
+      match = BowlingMatch.fromCheckpoint(data.match, this.players);
+    } catch {
+      return false;
+    }
+    const state = match.getState();
+    if (!this.physics.restoreSettledPins(data.pins, state.pinsStanding)) return false;
+    this.match = match;
+    this.setAim(data.settings.aim);
+    this.aimLine.visible = !state.complete;
+    this.setActivePlayer(state.currentPlayer);
+    this.syncBallColor();
+    this.syncBodies();
+    this.render();
+    this.onState?.(state);
+    return true;
   }
 
   setBallColor(color: THREE.ColorRepresentation): void {

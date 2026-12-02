@@ -27,6 +27,8 @@ let hostEpoch: number | undefined;
 let lastAimSequence = -1;
 let lastAimPlayer: number | null = null;
 let aimTarget: Pick<BowlingState, 'phase' | 'currentPlayer'> | null = null;
+let checkpointsEnabled = false;
+let lastCheckpoint = '';
 const sound = embedded ? null : createSportsAudio('bowling');
 sound?.mountButton(document.querySelector('.bowling-heading') as HTMLElement);
 sound?.setActive(!paused);
@@ -43,6 +45,22 @@ document.body.classList.toggle('bowling-embedded', embedded);
 el('replay').hidden = embedded;
 function publishOptions(): void {
   if (gameId) post({type: 'wee:game-options', gameId, sport: 'bowling'});
+}
+function publishCheckpoint(force = false): void {
+  if (!checkpointsEnabled || !gameId || !world) return;
+  const payload = world.exportCheckpoint();
+  if (!payload) return;
+  const serialized = JSON.stringify(payload);
+  if (!force && serialized === lastCheckpoint) return;
+  lastCheckpoint = serialized;
+  post({
+    type: 'wee:game-checkpoint',
+    gameId,
+    sport: 'bowling',
+    rulesVersion: 1,
+    checkpointVersion: 1,
+    payload,
+  });
 }
 function clearCallout(): void {
   if (calloutTimer !== null) clearTimeout(calloutTimer);
@@ -223,6 +241,7 @@ function render(state: BowlingState): void {
         }
       : {}),
   });
+  publishCheckpoint();
 }
 function create(players: Array<{player: number; name: string; color?: string; ballColor?: string}>): void {
   callouts.reset();
@@ -302,6 +321,8 @@ function receive(event: MessageEvent): void {
       world?.dispose();
       world = null;
       gameId = data.gameId;
+      checkpointsEnabled = false;
+      lastCheckpoint = '';
       lastAimSequence = -1;
       delivered.clear();
       commands.clear();
@@ -320,6 +341,14 @@ function receive(event: MessageEvent): void {
     if (wasPaused !== paused || wasConnected !== connected)
       render(world!.getState());
     if (wasConnected !== connected) publishOptions();
+  } else if (data?.type === 'wee:restore-checkpoint' && gameId && data.gameId === gameId) {
+    const ok = !!world && !checkpointsEnabled && !delivered.size && !commands.size &&
+      world.restoreCheckpoint(data.payload);
+    post({type: 'wee:restore-checkpoint-result', gameId, ok});
+  } else if (data?.type === 'wee:checkpoint-request' && gameId && data.gameId === gameId) {
+    // The host requests the first save after it decides whether this game needs restoration.
+    checkpointsEnabled = true;
+    publishCheckpoint(true);
   } else if (data?.type === 'wee:game-command') {
     const command = data.command;
     if (!command || typeof command.id !== 'string') return;
