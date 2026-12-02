@@ -50,6 +50,39 @@ const aim = overrides => receive({type: 'wee:game-aim', event: {
   player: 1, aim: .173, locked: false, ...overrides,
 }});
 
+test('a continued match restores before its first save and checkpoints each settled delivery', async () => {
+  await import('@wee/src/bowlingMain.ts');
+  state({paused: true});
+  const match = new BowlingMatch([{player: 1, name: 'Yit'}]);
+  match.record([7, 10]);
+  const payload = {version: 1, boundary: 'settled', match: match.exportCheckpoint()};
+  runtime.world.restoreCheckpoint = saved => {
+    runtime.match = BowlingMatch.fromCheckpoint(saved.match);
+    runtime.world.onState(runtime.world.getState());
+    return true;
+  };
+  runtime.world.exportCheckpoint = () => runtime.world.rolling ? null :
+    {...payload, match: runtime.match.exportCheckpoint()};
+  const messages = type => parent.postMessage.mock.calls.map(([message]) => message)
+    .filter(message => message.type === type);
+  receive({type: 'wee:restore-checkpoint', gameId: 'bowl-one', payload});
+  expect(messages('wee:restore-checkpoint-result')).toEqual([
+    {type: 'wee:restore-checkpoint-result', gameId: 'bowl-one', ok: true},
+  ]);
+  expect(messages('wee:game-checkpoint')).toHaveLength(0);
+  state({paused: false});
+  receive({type: 'wee:checkpoint-request', gameId: 'bowl-one'});
+  expect(messages('wee:game-checkpoint')).toEqual([{type: 'wee:game-checkpoint', gameId: 'bowl-one',
+    sport: 'bowling', rulesVersion: 1, checkpointVersion: 1, payload}]);
+  runtime.world.rolling = true;
+  runtime.world.onState(runtime.world.getState());
+  expect(messages('wee:game-checkpoint')).toHaveLength(1);
+  runtime.world.rolling = false;
+  runtime.match.record([]);
+  runtime.world.onState(runtime.world.getState());
+  expect(messages('wee:game-checkpoint')[1].payload.match.deliveries).toEqual([[7, 10], []]);
+});
+
 test('current phone aim reaches the TV precisely without rebuilding scorecards per packet', async () => {
   await import('@wee/src/bowlingMain.ts'); state({generation: 3, hostEpoch: 2});
   const getState = vi.spyOn(runtime.world, 'getState');

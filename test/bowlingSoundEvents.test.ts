@@ -1,7 +1,7 @@
 import {expect, test, vi} from 'vitest';
 import {BowlingWorld, BowlingSoundEvent} from '../src/bowling/World';
 import {BowlingMatch, FULL_RACK} from '../src/bowling/match';
-import {RollSettlement} from '../src/bowling/physics';
+import {LANE, RollSettlement} from '../src/bowling/physics';
 
 /** Exercise the delivery lifecycle without constructing a browser or WebGL renderer. */
 function deliveryHarness(match = new BowlingMatch([{player: 1, name: 'Player 1'}])) {
@@ -9,6 +9,7 @@ function deliveryHarness(match = new BowlingMatch([{player: 1, name: 'Player 1'}
   const physics = {
     roll: vi.fn(() => true),
     step: vi.fn<() => RollSettlement | null>(() => null),
+    ball: {position: {z: 0}},
     resetRack: vi.fn(), sweep: vi.fn(),
   };
   const world = Object.create(BowlingWorld.prototype) as BowlingWorld;
@@ -124,6 +125,18 @@ test.each(['pinContact', 'gutterContact'] as const)('rolling bed ends at %s befo
   settle([...FULL_RACK]);
   expect(events.filter(event => event === 'roll-end')).toHaveLength(1);
   expect(events.at(-1)).toBe('result');
+});
+
+test('rolling bed ends beyond the deck even when there is no pin or gutter contact', () => {
+  const {world, lifecycle, physics, events, release} = deliveryHarness();
+  world.roll(delivery);
+  release();
+  physics.ball.position.z = LANE.deckEnd + 0.01;
+
+  lifecycle.advanceDelivery(1 / 60);
+
+  expect(events).toEqual(['release', 'roll', 'roll-end']);
+  expect(physics.step).toHaveBeenCalled();
 });
 
 test('reset stops an unfinished rolling bed without emitting a score outcome', () => {

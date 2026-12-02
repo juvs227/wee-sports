@@ -44,6 +44,7 @@ async function main(): Promise<void> {
   let activeGameId: string | null = null;
   let publishedState = '';
   let publishedOptions = '';
+  let publishedCheckpoint = '';
   let lastResult = '';
   let resultUntil = 0;
   let announcedSets = 0;
@@ -171,6 +172,22 @@ async function main(): Promise<void> {
       );
     }
   };
+  function publishCheckpoint(force = false): void {
+    if (!embedded || !activeGameId || (paused && !force)) return;
+    const boundary = world.checkpoint();
+    if (!boundary) return;
+    const payload = {
+      ...boundary,
+      settings: {...boundary.settings, splitView: humanOpponent || split.checked},
+    };
+    const key = JSON.stringify(payload);
+    if (key === publishedCheckpoint && !force) return;
+    publishedCheckpoint = key;
+    window.parent.postMessage({
+      type: 'wee:game-checkpoint', gameId: activeGameId, sport: 'tennis',
+      rulesVersion: 1, checkpointVersion: 1, payload,
+    }, location.origin);
+  }
   const publishOptions = (): void => {
     if (!embedded || !activeGameId || paused) return;
     const practice = world.getPracticeState();
@@ -380,6 +397,7 @@ async function main(): Promise<void> {
       }
     }
     publishOptions();
+    publishCheckpoint();
   };
   world.onGameEvent = event => {
     playSound(event.kind);
@@ -462,6 +480,7 @@ async function main(): Promise<void> {
       (el('assist-level') as HTMLSelectElement).value = current.assistance;
       (el('bot-level') as HTMLSelectElement).value = current.botDifficulty;
     } else if (command.action === 'new-match') {
+      publishedCheckpoint = '';
       playSound('stop');
       world.stopPractice();
       const previousFormat = world.getSettings().format;
@@ -485,6 +504,33 @@ async function main(): Promise<void> {
   const receiveState = (event: MessageEvent): void => {
     if (event.source !== window.parent || event.origin !== location.origin)
       return;
+    if (embedded && activeGameId && event.data?.gameId === activeGameId) {
+      if (event.data.type === 'wee:checkpoint-request') {
+        publishCheckpoint(true);
+        return;
+      }
+      if (event.data.type === 'wee:restore-checkpoint') {
+        const payload = event.data.payload;
+        const ok = world.restoreCheckpoint(payload);
+        if (ok) {
+          announcedSets = world.getScore().completedSets.length;
+          setResultUntil = 0;
+          publishedState = '';
+          publishedOptions = '';
+          publishedCheckpoint = '';
+          if (typeof payload.settings.splitView === 'boolean') {
+            split.checked = payload.settings.splitView;
+            world.setSplitScreen(humanOpponent || split.checked);
+          }
+        }
+        window.parent.postMessage(
+          {type: 'wee:restore-checkpoint-result', gameId: activeGameId, ok},
+          location.origin,
+        );
+        updateScore();
+        return;
+      }
+    }
     if (embedded && event.data?.type === 'wee:game-command') {
       const command = event.data.command;
       if (typeof command?.id !== 'string') return;
@@ -519,6 +565,7 @@ async function main(): Promise<void> {
     if (nextGameId !== activeGameId) {
       deliveredCommands.clear();
       publishedOptions = '';
+      publishedCheckpoint = '';
     }
     activeGameId = nextGameId;
     names = [p1?.name ?? 'Player 1', p2?.name ?? 'Bot'];

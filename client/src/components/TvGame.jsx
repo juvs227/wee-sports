@@ -73,12 +73,12 @@ export function TvGame({
           >
             {lobby.code}
           </span>
-          {!fullscreen && fullscreenAvailable ? (
+          {fullscreenAvailable ? (
             <button
               type="button"
               className="game-session__fullscreen"
               onClick={onToggleView}
-              title="Enter full screen on this screen"
+              title={fullscreen ? 'Minimize this screen' : 'Enter full screen on this screen'}
               autoFocus
             >
               <svg
@@ -92,18 +92,23 @@ export function TvGame({
               >
                 <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" />
               </svg>
-              Full screen
+              {fullscreen ? 'Minimize' : 'Full screen'}
             </button>
           ) : null}
           <details
             className="game-session__menu game-session__display"
+            open={lobby.manuallyPaused}
             onToggle={event => {
               if (!event.currentTarget.open) setConfirmReturn(false);
             }}
           >
             <summary
-              aria-label="TV display controls"
-              title="TV display controls"
+              aria-label={`TV display controls; click to ${lobby.manuallyPaused ? 'resume' : 'pause'} game`}
+              title={`Click to ${lobby.manuallyPaused ? 'resume' : 'pause'} game`}
+              onClick={event => {
+                event.preventDefault();
+                if (!pauseDisabled) void onPauseToggle?.();
+              }}
             >
               <svg
                 viewBox="0 0 24 24"
@@ -117,31 +122,10 @@ export function TvGame({
                 <rect x="3" y="4" width="18" height="13" rx="2" />
                 <path d="M9 21h6m-3-4v4" />
               </svg>
-              <span>Display</span>
+              <span>{lobby.manuallyPaused ? 'Resume' : 'Pause'}</span>
             </summary>
-            <div className="game-session__menu-panel">
+            <div className="game-session__menu-panel"            >
               <p>Sound and match settings are on your phone.</p>
-              {fullscreen || fullscreenAvailable ? (
-                <button
-                  type="button"
-                  className="game-session__view"
-                  onClick={onToggleView}
-                >
-                  {fullscreen ? 'Exit full screen' : 'Full screen'}
-                </button>
-              ) : (
-                <p>This browser keeps the game in its window.</p>
-              )}
-              {onPauseToggle ? (
-                <button
-                  type="button"
-                  disabled={pauseDisabled}
-                  onClick={onPauseToggle}
-                  aria-keyshortcuts="P"
-                >
-                  {lobby.manuallyPaused ? 'Resume game' : 'Pause game'} · P
-                </button>
-              ) : null}
               {onReturnToLobby ? (
                 <div className="game-session__return">
                   <button

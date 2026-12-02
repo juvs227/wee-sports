@@ -130,6 +130,42 @@ test('team scoring handles deuce, advantage reversal, and a completed game', () 
     expect(score.getScore()).toMatchObject({ player1: 0, player2: 0, roundsPlayer1: 0, roundsPlayer2: 1, server: 'player2' });
 });
 
+test.each(['full', 'quick'] as const)('resuming %s tennis restores the score, next server and second serve', async format => {
+    const {game, ball} = await court();
+    const model = new ScoreSystem(format);
+    const point = (player: 'player1' | 'player2') => model.awardPoint(player, player === 'player1' ? 'player2' : 'player1');
+    if (format === 'full') {
+        // A 6–1 first set changes the opening server for the second set's tie-break.
+        for (let g = 0; g < 7; g++)
+            for (let p = 0; p < 4; p++) point(g === 1 ? 'player2' : 'player1');
+        for (let g = 0; g < 12; g++)
+            for (let p = 0; p < 4; p++) point(g % 2 === 0 ? 'player1' : 'player2');
+    }
+    for (let p = 0; p < 13; p++) point(p % 2 === 0 ? 'player1' : 'player2');
+    const checkpoint = {...game.checkpoint()!, score: model.checkpoint(), serveAttempt: 2 as const,
+        settings: {...game.getSettings(), format, autoMove: false}};
+    expect(game.restoreCheckpoint(checkpoint)).toBe(true);
+    expect(game.checkpoint()).toEqual(checkpoint);
+    expect(game.getScore()).toEqual({...model.getScore(), lastPoint: null});
+    expect(game.getServeState()).toEqual({attempt: 2, side: 'ad', status: 'first-fault'});
+    const data = ball.userData as BallUserData;
+    expect(data.servingPlayer).toBe(model.getScore().server);
+    data.isWaitingForServe = false;
+    expect(game.checkpoint()).toBeNull();
+    // The next point wins the tie-break. Both the server and final totals still agree.
+    ball.position.set(0, .11, -3);
+    data.velocity.set(0, -.1, 0);
+    data.bounceCount = 1;
+    data.firstBounceInBounds = true;
+    data.lastHitBy = 'player1';
+    game.update(1 / 120);
+    model.awardPoint('player1', 'player2', 'second-bounce');
+    expect(game.getScore()).toEqual(model.getScore());
+    const final = game.checkpoint()!;
+    expect(game.restoreCheckpoint(final)).toBe(true);
+    expect(game.checkpoint()).toEqual(final);
+});
+
 test('serve, bounce and point events occur once and polling does not replay them', async () => {
     const { game, events } = await court();
     game.swing({ label: 'Forehand', hand: 'Right', player: 1 });

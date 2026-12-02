@@ -25,6 +25,7 @@ import {
   type Score,
   type PointResult,
   type MatchFormat,
+  type TennisScoreCheckpoint,
 } from './scoreSystem';
 import {TENNIS_COURT, serviceSign, pointReasonLabel} from './tennisRules';
 
@@ -53,6 +54,14 @@ export interface TennisSettings {
   botDifficulty: 'beginner' | 'standard';
   timingAssist: boolean;
   autoMove: boolean;
+}
+export interface TennisCheckpoint {
+  version: 1;
+  boundary: 'point';
+  score: TennisScoreCheckpoint;
+  settings: TennisSettings;
+  humanOpponent: boolean;
+  serveAttempt?: 1 | 2;
 }
 export interface PracticeState {
   active: boolean;
@@ -115,7 +124,7 @@ export class GameLogic {
   private readonly getSwingFeedback: () => (message: string) => void;
   private readonly onHit: (player: 1 | 2) => void;
   private readonly onGameEvent: (event: TennisGameEvent) => void;
-  private readonly scoreSystem = new ScoreSystem();
+  private scoreSystem = new ScoreSystem();
   private readonly onStrokeResult: (result: StrokeResult) => void;
   private readonly settings: TennisSettings = {
     format: 'full',
@@ -166,6 +175,36 @@ export class GameLogic {
 
   public getScore(): Score {
     return this.scoreSystem.getScore();
+  }
+
+  public checkpoint(): TennisCheckpoint | null {
+    const ball = this.ball.userData as BallUserData;
+    if (this.practice.active || (!this.scoreSystem.isComplete && !ball.isWaitingForServe))
+      return null;
+    return {
+      version: 1,
+      boundary: 'point',
+      score: this.scoreSystem.checkpoint(),
+      settings: this.getSettings(),
+      humanOpponent: !this.botEnabled,
+      serveAttempt: ball.serveAttempt,
+    };
+  }
+
+  public restoreCheckpoint(value: TennisCheckpoint): boolean {
+    if (value?.version !== 1 || value.boundary !== 'point' || !value.settings ||
+        value.humanOpponent !== !this.botEnabled ||
+        (value.serveAttempt !== undefined && value.serveAttempt !== 1 && value.serveAttempt !== 2)) return false;
+    let restored: ScoreSystem;
+    try {
+      restored = ScoreSystem.fromCheckpoint(value.score, value.settings.format);
+    } catch {
+      return false;
+    }
+    this.configure(value.settings);
+    this.scoreSystem = restored;
+    this.resetCourt(value.serveAttempt ?? 1);
+    return true;
   }
 
   public constructor(options: GameLogicOptions) {
@@ -588,30 +627,26 @@ export class GameLogic {
   }
 
   public startRound(): void {
+    this.scoreSystem.reset(this.settings.format);
+    this.resetCourt(1);
+    this.feedback('New match · Player 1 serves when ready');
+  }
+
+  private resetCourt(attempt: 1 | 2): void {
     this.clearPendingInputs();
     this.practice.active = false;
     this.practiceTimer = 0;
     this.practiceResume = null;
-    this.scoreSystem.reset(this.settings.format);
+    const score = this.scoreSystem.getScore();
     const data = this.ball.userData as BallUserData;
-    data.isWaitingForServe = true;
-    data.waitingForRacketHit = false;
-    data.velocity.set(0, 0, 0);
-    data.pendingVelocity.set(0, 0, 0);
-    data.bounceCount = 0;
-    data.firstBounceInBounds = false;
-    data.lastHitBy = undefined;
-    data.slideTimer = 0;
-    data.serveDelayRemaining = 0;
-    data.servingPlayer = 'player1';
-    data.serviceSide = 'deuce';
-    data.serveAttempt = 1;
-    data.serveStatus = 'ready';
+    data.servingPlayer = score.server;
+    data.serviceSide = score.serviceSide;
+    data.serveAttempt = attempt;
+    data.serveStatus = attempt === 2 ? 'first-fault' : 'ready';
     prepareServe(this.ball, 0);
     this.setServerPosition();
     this.botAttempted = false;
     this.hasShotTarget = false;
-    this.feedback('New match · Player 1 serves when ready');
   }
 
   private hasShotTarget = false;
