@@ -1,6 +1,7 @@
 import {focusControllerSection} from './focusSection.js';
 import {createSwingStream} from './swingStream.js';
-import {createBowlingAimStream} from './bowlingAim.js';
+import {createBowlingAimStream, createBowlingAimController} from './bowlingAim.js';
+import {createBowlingDeliveryGate} from './motionGestures.js';
 import {createControllerPreferences} from './preferences.js';
 import {createTutorialDetector} from './tutorialMoves.js';
 import {tennisStrength} from './tennisPower.js';
@@ -14,7 +15,6 @@ import {createTimingStats} from '../network/timingStats.js';
 import {browserDiagnostics} from '../../shared/diagnostics.js';
 import {createMotionSDK} from './motionSDK.js';
 import {createTennisDetector} from './tennisDetector.js';
-import {createBowlingDetector} from './bowlingDetector.js';
 import '../theme.js';
 import '../../client/src/styles/tokens.css';
 import '../play.css';
@@ -132,6 +132,8 @@ const aimStream = createBowlingAimStream(event =>
   post({type: 'wee:player-aim', event}),
 );
 let lockedAim = null;
+const bowlingGate = createBowlingDeliveryGate();
+const aimMotion = createBowlingAimController();
 let bowlingReadout = null;
 let pageActive = true;
 let lobbyPhase = null;
@@ -198,36 +200,20 @@ renderPreferences();
 // SDK: handles sensor ingestion, automatic calibration, orientation, and
 // routes calibrated samples to the active game detector.
 function handleEmit(struct) {
-  if (bowling) {
-    if (struct.type === 'aim') {
-      liveAim = struct.aim;
-      element('aim').value = String(liveAim);
-      showDeliveryValue('aim', liveAim);
-      if (struct.locked) lockedAim = struct.aim;
-      publishAim();
-    } else if (struct.type === 'delivery') {
-      bowlingReadout = {power: struct.power, spin: struct.spin};
-      showBowlingReadout(bowlingReadout);
-      feedbackUntil = performance.now() + 3500;
-      roll(struct.power, struct.spin);
-    }
-    renderPlayState();
-  } else {
-    // Tennis swing struct: { label, power, placement, recognitionMs, swing }
-    element('latest').textContent =
-      `${struct.label} · ${tennisStrength(struct.power)}`;
-    feedbackUntil = performance.now() + 1500;
-    element('timing').textContent = struct.swing?.simple
-      ? 'Simple motion mapping · your selected shot.'
-      : struct.swing?.early || struct.swing?.fast
-        ? `Recognized in ${Math.round(struct.recognitionMs)} ms, before network and game response.`
-        : 'Stroke classified after completion.';
-    if (struct.recognitionMs != null) {
-      motionDiagnostics.count('swing.recognized');
-      motionDiagnostics.observe('swing.recognitionMs', struct.recognitionMs);
-    }
-    send(struct.label, struct.power, struct.recognitionMs, struct.placement);
+  // Tennis swing struct: { label, power, placement, recognitionMs, swing }
+  element('latest').textContent =
+    `${struct.label} · ${tennisStrength(struct.power)}`;
+  feedbackUntil = performance.now() + 1500;
+  element('timing').textContent = struct.swing?.simple
+    ? 'Simple motion mapping · your selected shot.'
+    : struct.swing?.early || struct.swing?.fast
+      ? `Recognized in ${Math.round(struct.recognitionMs)} ms, before network and game response.`
+      : 'Stroke classified after completion.';
+  if (struct.recognitionMs != null) {
+    motionDiagnostics.count('swing.recognized');
+    motionDiagnostics.observe('swing.recognitionMs', struct.recognitionMs);
   }
+  send(struct.label, struct.power, struct.recognitionMs, struct.placement);
 }
 const sdk = createMotionSDK({
   onEmit: handleEmit,
@@ -278,6 +264,38 @@ const sdk = createMotionSDK({
           move: tutorial.move,
           ...attempt,
         });
+    }
+    if (bowling && sdkActive) {
+      const previousPhase = bowlingGate.phase;
+      const result = bowlingGate.push(sample, {
+        active: turnReady(),
+        turnKey: bowlingTurn,
+        aim: currentAim(),
+      });
+      if (bowlingGate.lockedAim === null && turnReady()) {
+        const tilt = aimMotion.push(sample, {sensitivity: motionSensitivity});
+        if (tilt !== null) {
+          liveAim = tilt;
+          element('aim').value = String(liveAim);
+          showDeliveryValue('aim', liveAim);
+          publishAim();
+        }
+      }
+      const previousAim = lockedAim;
+      lockedAim = bowlingGate.lockedAim;
+      if (previousAim !== lockedAim) publishAim();
+      if (bowlingGate.phase === 'forward' || result) {
+        const detected = result ?? bowlingGate.preview;
+        bowlingReadout = {
+          ...detected,
+          power: Math.min(1, detected.power * motionSensitivity),
+        };
+        showBowlingReadout(bowlingReadout);
+      }
+      if (result) {
+        feedbackUntil = performance.now() + 3500;
+        roll(Math.min(1, result.power * motionSensitivity), result.spin);
+      } else if (previousPhase !== bowlingGate.phase) renderPlayState();
     }
   },
 });
@@ -379,7 +397,7 @@ function publishAim() {
   );
 }
 function cancelArmedRoll() {
-  if (motionDetector && bowling) motionDetector.setTurn(bowlingTurn, false);
+  if (bowling) bowlingGate.suspend();
   lockedAim = null;
 }
 // Tutorial motion is watched outside a match and never sent to the game.
@@ -541,16 +559,16 @@ function renderPlayState() {
         status = 'Your turn';
         title = buttonMode
           ? 'Choose your line'
-          : motionDetector?.phase === 'finished'
+          : bowlingGate.phase === 'finished'
             ? 'Watch the lane'
-            : motionDetector?.phase === 'rest'
+            : bowlingGate.phase === 'rest'
               ? 'Hold still for a moment'
               : 'Swing forward to bowl';
         help = buttonMode
           ? 'Aim, then tap Roll.'
-          : motionDetector?.phase === 'finished'
+          : bowlingGate.phase === 'finished'
             ? 'Waiting for the next ball.'
-            : motionDetector?.phase === 'rest'
+            : bowlingGate.phase === 'rest'
               ? 'Screen up. Keep your hand steady until the swing prompt appears.'
               : 'Screen up. Tilt to aim, then swing gently forward.';
       } else {
@@ -796,7 +814,9 @@ function send(label, power = 0.5, recognitionMs, placement) {
 element('forehand').onclick = () => send('Forehand');
 element('backhand').onclick = () => send('Backhand');
 function roll(power, measuredSpin = null) {
+  console.log("inside roll function");
   if (!turnReady() || document.hidden) return;
+  console.log("past turn ready guard");
   const aim = lockedAim ?? currentAim();
   cancelArmedRoll();
   const event = {
@@ -807,6 +827,7 @@ function roll(power, measuredSpin = null) {
     spin: measuredSpin ?? Number(element('spin').value),
   };
   pendingRoll = {id: event.id, turnKey: bowlingTurn, at: performance.now()};
+  console.log("Posting roll event: ", event);
   post({type: 'wee:player-roll', event});
   element('delivery').textContent = 'Sending your roll…';
   element('latest').textContent =
@@ -879,8 +900,7 @@ function startMotion() {
   )
     return;
   if (bowling) {
-    motionDetector = createBowlingDetector({sensitivity: motionSensitivity});
-    motionDetector.setTurn(bowlingTurn, turnReady());
+    sdk.setDetector(null);
   } else {
     motionDetector = createTennisDetector({
       hand: element('hand').value,
@@ -890,8 +910,8 @@ function startMotion() {
       sensitivity: motionSensitivity,
       strengthProfile,
     });
+    sdk.setDetector(motionDetector);
   }
-  sdk.setDetector(motionDetector);
   sdk.resume();
   sdkActive = true;
   element('latest').textContent = '';
@@ -1080,8 +1100,6 @@ window.addEventListener('message', event => {
     currentPlayer = data.currentPlayer;
     bowlingPhase = data.phase;
     if (!canRoll || currentPlayer !== player) cancelArmedRoll();
-    if (motionDetector && bowling && sdkActive)
-      motionDetector.setTurn(bowlingTurn, turnReady());
     controls();
     return;
   }
@@ -1101,7 +1119,7 @@ window.addEventListener('message', event => {
   }
   if (data?.type === 'wee:roll-ack' && bowling) {
     if (!pendingRoll || data.result?.id !== pendingRoll.id) return;
-    motionDetector?.rejectRelease(pendingRoll.turnKey, data.result);
+    bowlingGate.rejectRelease(pendingRoll.turnKey, data.result);
     pendingRoll = null;
     deliveryResult(data.result ?? {ok: false}, 'roll');
     controls();
@@ -1134,6 +1152,7 @@ window.addEventListener('message', event => {
     pendingRoll = null;
     bowlingReadout = null;
     liveAim = 0;
+    aimMotion.reset(0);
     aimStream.reset();
     element('aim').value = '0';
     element('aim').oninput();
@@ -1372,7 +1391,7 @@ function sensorStatus(now) {
     !sdkActive
       ? 'Motion idle'
       : bowling
-        ? motionDetector?.phase === 'forward'
+        ? bowlingGate.phase === 'forward'
           ? 'Forward swing · aim locked'
           : 'Motion live · waiting for your turn and a brief rest'
         : 'Motion live · ready for a swing',
@@ -1396,8 +1415,8 @@ setInterval(() => {
     playNotice = "Motion isn't available here. Touch controls are ready.";
   }
   // Poll bowling detector preview while in forward swing phase.
-  if (bowling && sdkActive && motionDetector?.phase === 'forward') {
-    const preview = motionDetector.preview;
+  if (bowling && sdkActive && bowlingGate.phase === 'forward') {
+    const preview = bowlingGate.preview;
     if (preview) {
       bowlingReadout = {
         power: Math.min(1, preview.power * motionSensitivity),
@@ -1407,9 +1426,6 @@ setInterval(() => {
       feedbackUntil = performance.now() + 3500;
     }
   }
-  // Sync bowling detector turn state each interval.
-  if (bowling && sdkActive && motionDetector)
-    motionDetector.setTurn(bowlingTurn, turnReady());
   publishAim();
   sensorStatus(now);
   if (sdkActive && !recentReadings())

@@ -128,10 +128,14 @@ export function createBowlingMotionDetector() {
   }
   return {
     push(sample) {
-      if (finished) return null;
+      if (finished){
+        console.log("finished");
+        return null;
+      }
       if (!finiteSample(sample)) {
         reset();
         previous = null;
+        console.log("not a finite sample");
         return null;
       }
       const gap = previous === null ? 0 : sample.timeMs - previous;
@@ -144,6 +148,7 @@ export function createBowlingMotionDetector() {
       // contribute power, angle or curve to the following forward delivery.
       if (sample.rotationAlpha < -35) {
         reset();
+        console.log("rotation rate is too negative");
         return null;
       }
       const pitch = Math.max(0, sample.rotationAlpha);
@@ -158,6 +163,7 @@ export function createBowlingMotionDetector() {
       // Once confirmed, normal wrist curve and deceleration remain unrestricted.
       if (!confirmed && (pitch < 100 || pitch < speed * 0.75)) {
         reset();
+        console.log("not confirmed");
         return null;
       }
       if (started === null) {
@@ -166,6 +172,7 @@ export function createBowlingMotionDetector() {
       }
       if (sample.timeMs - started > 1800) {
         reset();
+        console.log("time since is too big");
         return null;
       }
       peak = Math.max(peak, pitch);
@@ -222,6 +229,7 @@ export function createBowlingMotionDetector() {
         // the original confirmation window to qualify it instead of erasing it.
         if (sample.timeMs - slowSince >= 80) reset();
       }
+      console.log("did not reach swing condition");
       return null;
     },
     get preview() {
@@ -283,8 +291,9 @@ export function createBowlingDeliveryGate({
           sample.rotationGamma,
         );
         quietSince = speed <= quietSpeed ? (quietSince ?? sample.timeMs) : null;
-        if (quietSince === null || sample.timeMs - quietSince < quietMs)
+        if (quietSince === null || sample.timeMs - quietSince < quietMs){
           return null;
+        }
         detector = createBowlingMotionDetector();
       }
       const before = detector.phase;

@@ -48,6 +48,7 @@ export function createBowlingDetector({sensitivity = 1} = {}) {
 
       // Emit delivery when the gate fires.
       if (result) {
+        console.log("Result is not empty");
         emit({
           type: 'delivery',
           power: Math.min(1, result.power * sensitivity),
