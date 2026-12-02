@@ -18,7 +18,7 @@ import { request } from '../lib/socket.js';
 import { useReconnect } from '../lib/useReconnect.js';
 import { ReconnectNotice } from '../components/ReconnectNotice.jsx';
 import { sportName } from '../lib/sports.js';
-import { canEnterFullscreen, enterFullscreen, exitFullscreen, fullscreenElement, listenForFullscreenStart, observeAutomaticFullscreen } from '../lib/fullscreen.js';
+import { canEnterFullscreen, enterFullscreen, exitFullscreen, fullscreenElement } from '../lib/fullscreen.js';
 import { useTvAudio } from '../lib/useTvAudio.jsx';
 import { useRevealHold } from '../lib/useRevealHold.js';
 import '../styles/game-shell.css';
@@ -105,19 +105,6 @@ export default function HostStub() {
       leaveGameView();
     }
   }, [phase, lobby?.gameId, enterGameView, leaveGameView]);
-
-  useEffect(() => {
-    if (![PHASES.COUNTDOWN, PHASES.GAME].includes(phase)) return;
-    const retry = () => {
-      if (requestedFullscreen.current && !fullscreenElement(document)) enterGameView();
-    };
-    const stopGestures = listenForFullscreenStart(document, retry);
-    const stopPermission = observeAutomaticFullscreen(document, retry);
-    return () => {
-      stopGestures();
-      stopPermission();
-    };
-  }, [phase, enterGameView]);
 
   // Nobody presses Play on the TV any more: the phones start the countdown.
   // Browsers only start sound after the page has been interacted with, so
