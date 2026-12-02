@@ -1,4 +1,4 @@
-import { createSwingStream } from './swingStream.js';
+import { createAccelerationSwingStream } from './swingStream.js';
 import { bowlingTiltAim, createBowlingDeliveryGate } from './motionGestures.js';
 
 /**
@@ -43,7 +43,7 @@ export function tutorialMoveMatches(expected, detected) {
  * classified at all, so for the serve step any swing counts.
  */
 function tennisDetector(move, hand) {
-  const swings = createSwingStream(hand);
+  const swings = createAccelerationSwingStream(hand);
   return {
     push(sample) {
       swings.push(sample);
