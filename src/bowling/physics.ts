@@ -323,13 +323,12 @@ export class BowlingPhysics {
       const stopped = this.ball.velocity.lengthSquared() < 0.008;
       const pinsQuiet = this.pins.every(
         pin =>
-          pin.body.velocity.lengthSquared() < 0.006 &&
-          pin.body.angularVelocity.lengthSquared() < 0.035,
+          pin.body.velocity.lengthSquared() < 0.05  // old: 0.006
       );
       if (this.elapsed > 2 && (this.pastDeck || stopped) && pinsQuiet)
         this.quiet += FIXED_STEP;
       else this.quiet = 0;
-      if (this.quiet > 0.6 || this.elapsed >= 12) {
+      if (this.quiet > 0.6 || this.elapsed >= 8) {
         this.active = false;
         return {
           remaining: this.standingPins(),

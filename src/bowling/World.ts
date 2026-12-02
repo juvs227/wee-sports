@@ -408,8 +408,9 @@ export class BowlingWorld {
     }
     if (this.rolling && !this.settlement) {
       this.settlement = this.physics.step(dt);
+      if (this.physics.ball.position.z > LANE.deckEnd) this.endRollingSound();
       if (this.settlement) {
-        this.revealTime = 1.1;
+        this.revealTime = 0.1;
         this.endRollingSound();
       }
     } else if (this.settlement) {
