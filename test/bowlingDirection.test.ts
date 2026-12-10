@@ -1,5 +1,8 @@
 import {expect, test, vi} from 'vitest';
 import * as THREE from 'three';
+import {Line2} from 'three/addons/lines/Line2.js';
+import {LineGeometry} from 'three/addons/lines/LineGeometry.js';
+import {LineMaterial} from 'three/addons/lines/LineMaterial.js';
 import {BowlingWorld} from '../src/bowling/World';
 import {BowlingMatch} from '../src/bowling/match';
 import {BowlingPhysics, FIXED_STEP} from '../src/bowling/physics';
@@ -7,7 +10,8 @@ import {BowlingPhysics, FIXED_STEP} from '../src/bowling/physics';
 /** Exercise the real scene-to-physics boundary without a WebGL renderer. */
 function lane() {
   const physics = new BowlingPhysics();
-  const aimLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial());
+  const aimLine = new Line2(new LineGeometry().setPositions([0, 0, 0, 0, 0, 7]), new LineMaterial());
+  aimLine.position.set(0, 0.012, 0.35);
   const world = Object.create(BowlingWorld.prototype) as BowlingWorld;
   Object.assign(world, {
     physics, aimLine,
@@ -27,9 +31,12 @@ function lane() {
 
 test.each([-1, 1])('aim %s moves the preview and delivered ball to the same screen side', direction => {
   const {world, physics, aimLine, screenX, lifecycle} = lane();
+  const geometry = aimLine.geometry;
   world.setAim(direction * 0.5);
+  expect(aimLine.geometry).toBe(geometry);
   const points = aimLine.geometry.getAttribute('instanceEnd');
-  expect(Math.sign(screenX(points.getX(0), points.getY(0), points.getZ(0)))).toBe(direction);
+  const end = aimLine.localToWorld(new THREE.Vector3(points.getX(0), points.getY(0), points.getZ(0)));
+  expect(Math.sign(screenX(end.x, end.y, end.z))).toBe(direction);
   expect(world.roll({player: 1, power: 0.65, aim: direction * 0.5, spin: 0}).ok).toBe(true);
   for (let frame = 0; frame < 5; frame++) lifecycle.advanceDelivery(1 / 60);
   for (let frame = 0; frame < 480 && physics.ball.position.z < 8; frame++) physics.step(FIXED_STEP);

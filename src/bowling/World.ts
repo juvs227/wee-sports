@@ -113,7 +113,7 @@ export class BowlingWorld {
     this.syncBallColor();
     this.syncPlayerModels(this.players);
     this.setActivePlayer(this.match.getState().currentPlayer);
-    const geometry = new LineGeometry();
+    const geometry = new LineGeometry().setPositions([0, 0, 0, 0, 0, 7]);
     const material = new LineMaterial({
       color: 0x496c25,
       linewidth: 4, // <-- Set your thickness here (in pixels)
@@ -128,6 +128,8 @@ export class BowlingWorld {
     material.resolution.set(window.innerWidth, window.innerHeight);
 
     this.aimLine = new Line2(geometry, material);
+    this.aimLine.position.set(0, 0.012, 0.35);
+    this.aimLine.computeLineDistances();
     this.scene.add(this.aimLine);
     const trailGeometry = new THREE.BufferGeometry();
     trailGeometry.setAttribute(
@@ -255,15 +257,8 @@ export class BowlingWorld {
   setAim(aim: number): void {
     if (!Number.isFinite(aim)) return;
     this.aim = THREE.MathUtils.clamp(aim, -1, 1);
-    this.aimLine?.geometry.dispose();
-    if (this.aimLine) {
-      this.aimLine.geometry = new LineGeometry();
-      this.aimLine.geometry.setFromPoints([
-        new THREE.Vector3(0, 0.012, 0.35),
-        new THREE.Vector3(-Math.tan(this.aim * 0.06) * 7, 0.012, 7.35),
-      ]);
-      this.aimLine.computeLineDistances();
-    }
+    // Rotate around the foul line. All preview packets share one GPU buffer.
+    this.aimLine.rotation.y = -this.aim * 0.06;
   }
 
   reset(players: BowlingPlayer[] = this.players): void {

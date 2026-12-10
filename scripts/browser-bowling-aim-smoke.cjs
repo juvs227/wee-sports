@@ -29,7 +29,8 @@ const base = process.env.WEE_SMOKE_URL || 'http://127.0.0.1:5205';
         const radians = angle * Math.PI / 180;
         const event = new Event('devicemotion');
         Object.assign(event, {rotationRate: {alpha: pitch, beta: twist, gamma: 0}, interval: 16,
-          acceleration: {x: 0, y: 0, z: 0},
+          // Some phones expose total acceleration without a linear reading.
+          acceleration: null,
           accelerationIncludingGravity: {x: -Math.sin(radians) * 9.80665, y: 0, z: Math.cos(radians) * 9.80665}});
         window.dispatchEvent(event);
       }, 16);
@@ -47,6 +48,8 @@ const base = process.env.WEE_SMOKE_URL || 'http://127.0.0.1:5205';
     const controller = await (await controllerElement.elementHandle()).contentFrame();
     await phone.getByRole('button', {name: 'Start game', exact: true}).click();
     await phone.getByRole('button', {name: 'Start now', exact: true}).click();
+    await phone.getByRole('button', {name: 'Ready', exact: true}).click();
+    await phone.getByRole('button', {name: 'No', exact: true}).click();
     const gameElement = tv.locator('iframe[title="Bowling game"]');
     await gameElement.waitFor();
     const game = await (await gameElement.elementHandle()).contentFrame();

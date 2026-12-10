@@ -251,12 +251,7 @@ const sdk = createMotionSDK({
     if (sdkActive && !bowling && !tutorialActive())
       phoneFeedback.motion(sample, now);
     if (tutorialActive()) {
-      const accelWithGravity = {
-        x: (sample.acceleration?.x ?? 0) + (sample.gravity?.x ?? 0),
-        y: (sample.acceleration?.y ?? 0) + (sample.gravity?.y ?? 0),
-        z: (sample.acceleration?.z ?? 0) + (sample.gravity?.z ?? 0),
-      };
-      const attempt = tutorialDetector?.push(sample, accelWithGravity);
+      const attempt = tutorialDetector?.push(sample, sample.gravity ?? sample.accelerationIncludingGravity);
       if (attempt)
         post({
           type: 'wee:tutorial-attempt',
@@ -384,7 +379,7 @@ function turnReady() {
 function currentAim() {
   return buttonMode ? Number(element('aim').value) : liveAim;
 }
-function publishAim() {
+function publishAim(touchCommitted = false) {
   aimStream.publish(
     lockedAim ?? currentAim(),
     lockedAim !== null,
@@ -394,6 +389,7 @@ function publishAim() {
       !document.hidden &&
       !settingsOpen &&
       (buttonMode || motionReady),
+    touchCommitted,
   );
 }
 function cancelArmedRoll() {
@@ -866,6 +862,9 @@ for (const id of ['aim', 'spin', 'power']) {
     }
   };
 }
+element('aim').onchange = () => {
+  if (buttonMode) publishAim(true);
+};
 function stop(
   message = 'Motion paused. Tap Resume motion when you are ready.',
   user = false,

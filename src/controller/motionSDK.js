@@ -64,6 +64,7 @@ export function createMotionSDK({
         angularVelocity: result.sample.angularVelocity,
         acceleration: result.sample.acceleration,
         gravity: result.sample.gravity,
+        accelerationIncludingGravity: result.sample.accelerationIncludingGravity,
         timeMs: legacy.timeMs,
         rotationAlpha: legacy.rotationAlpha,
         rotationBeta: legacy.rotationBeta,

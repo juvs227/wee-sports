@@ -25,6 +25,7 @@ import {CODE_ALPHABET, CODE_LENGTH, COUNTDOWN_SECONDS, ERRORS, MAX_PLAYERS, NAME
 const MAX_CODE_ATTEMPTS = 50;
 const COUNTDOWN_MS = COUNTDOWN_SECONDS * 1000;
 const VOTE_MS = VOTE_SECONDS * 1000;
+const AIM_INTERVAL_MS = 12;
 const PLAYER_COLORS = ['#3b82f6', '#ef4444', '#2b9a66', '#e0a100'];
 
 function colorField(sport, target) {
@@ -434,7 +435,7 @@ export class RoomStore {
   }
 
   /** Authenticated latest-state relay: never chooses a target from client identity. */
-  continuousTarget(socketId, event, kind) {
+  continuousTarget(socketId, event, kind, flushPending = false) {
     const member = this.#members.get(this.#sockets.get(socketId));
     const room = member && this.#rooms.get(member.code);
     const player = room?.players.get(member.id);
@@ -447,10 +448,14 @@ export class RoomStore {
     if (kind === 'aim' && (room.gameState?.phase !== 'ready' || room.gameState.currentPlayer !== player.slot + 1)) return {ok: false, error: 'not-your-turn'};
     const key = member.id + ':' + kind + ':' + room.inputGeneration;
     const last = room.streams.get(key);
-    if (last && event.seq <= last.seq) return {ok: false, error: 'stale-sequence'};
+    if (flushPending ? last?.pending !== event : last && event.seq <= last.seq) return {ok: false, error: 'stale-sequence'};
     const now = this.#now();
-    if (last && now - last.at < 12) {
-      last.seq = event.seq; return {ok: false, error: 'rate-limited'};
+    if (!flushPending && last && now - last.at < AIM_INTERVAL_MS) {
+      // Socket bursts can include the final slider position or the aim lock.
+      // Keep only the newest preview for the next slot; revalidate it at send.
+      last.seq = event.seq;
+      last.pending = event;
+      return {ok: false, error: 'rate-limited', retryAfterMs: AIM_INTERVAL_MS - Math.max(0, now - last.at)};
     }
     const stream = {seq: event.seq, at: now};
     room.streams.set(key, stream);

@@ -70,6 +70,24 @@ test('continuous streams keep the latest sequence, discard burst samples and nev
   assert.equal(next.event.seq, 13);
 });
 
+test('only the newest deferred aim can be flushed, once, and only while its turn is live', () => {
+  const f = fixture();
+  const preview = {...f.aim(2), aim: -.2};
+  const lock = {...f.aim(3), aim: .4, locked: true};
+  assert.equal(f.store.continuousTarget('p1', f.aim(1), 'aim').ok, true);
+  assert.equal(f.store.continuousTarget('p1', preview, 'aim').retryAfterMs, 12);
+  f.advance(5);
+  assert.equal(f.store.continuousTarget('p1', lock, 'aim').retryAfterMs, 7);
+  f.advance(7);
+  assert.equal(f.store.continuousTarget('p1', preview, 'aim', true).error, 'stale-sequence');
+  assert.equal(f.store.continuousTarget('p1', lock, 'aim', true).event.aim, .4);
+  assert.equal(f.store.continuousTarget('p1', lock, 'aim', true).error, 'stale-sequence');
+  const next = f.aim(4);
+  assert.equal(f.store.continuousTarget('p1', next, 'aim').retryAfterMs, 12);
+  f.store.setGameState('tv', {gameId: next.gameId, phase: 'rolling', currentPlayer: 1, frame: 1});
+  assert.equal(f.store.continuousTarget('p1', next, 'aim', true).error, 'not-your-turn');
+});
+
 
 
 test('pause cancels old-generation aim, and resume requires a fresh envelope', () => {
