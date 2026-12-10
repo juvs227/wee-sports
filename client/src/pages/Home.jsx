@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { EVENTS, PROTOCOL_VERSION } from '@wee/shared/protocol.js';
 import { BallMark } from '../components/icons.jsx';
 import { HowItWorks } from '../components/HowItWorks.jsx';
-import { JoinBox } from '../components/JoinBox.jsx';
 import { CreateTile, SportTile } from '../components/SportTile.jsx';
 import { ThemeToggle } from '../components/ThemeToggle.jsx';
 import { errorText } from '../lib/errors.js';
@@ -89,17 +88,14 @@ export default function Home() {
 
       <main className="page">
         <section className="hero" aria-labelledby="hero-title">
-          <div className="hero__copy">
-            <p className="eyebrow">Sports for your whole crew</p>
-            <h1 id="hero-title" className="hero__title">
-              Your phone is the remote.
-            </h1>
-            <p className="hero__lede">
-              Pick a sport on the TV and join from your phone.
-              Connect your controller, start the game, and swing together.
-            </p>
-          </div>
-          <JoinBox />
+          <p className="eyebrow">Sports for your whole crew</p>
+          <h1 id="hero-title" className="hero__title">
+            Your phone is the remote.
+          </h1>
+          <p className="hero__lede">
+            Pick a sport on the TV and join from your phone.
+            Connect your controller, start the game, and swing together.
+          </p>
         </section>
 
         <section className="sports" aria-labelledby="sports-title">

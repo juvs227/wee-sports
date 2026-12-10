@@ -156,10 +156,6 @@
 /* Hero --------------------------------------------------------------------- */
 
 .hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  align-items: center;
-  gap: clamp(1.5rem, 4vw, 3.5rem);
   padding-block: clamp(1.5rem, 5vw, 4rem) clamp(2rem, 5vw, 3.5rem);
 }
 
@@ -518,7 +514,6 @@
 
 @media (max-width: 760px) {
   .hero {
-    grid-template-columns: minmax(0, 1fr);
     padding-top: 0.5rem;
   }
 
