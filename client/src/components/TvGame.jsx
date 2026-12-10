@@ -8,6 +8,7 @@ import {isNormalVector} from '../../../shared/swingDetails.js';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {sportName} from '../lib/sports.js';
 import {GameFrame} from './GameFrame.jsx';
+import {SportRulesCard} from './SportRulesCard.jsx';
 import {shouldTogglePause} from '../../../src/network/pauseShortcut.js';
 
 export function TvGame({
@@ -124,8 +125,9 @@ export function TvGame({
               </svg>
               <span>{lobby.manuallyPaused ? 'Resume' : 'Pause'}</span>
             </summary>
-            <div className="game-session__menu-panel"            >
+            <div className="game-session__menu-panel">
               <p>Sound and match settings are on your phone.</p>
+              <SportRulesCard sport={lobby.sport} format={lobby.gameOptions?.settings?.format} />
               {onReturnToLobby ? (
                 <div className="game-session__return">
                   <button

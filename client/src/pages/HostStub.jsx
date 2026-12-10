@@ -7,6 +7,7 @@ import { QrCode } from '../components/QrCode.jsx';
 import { TvCountdown } from '../components/TvCountdown.jsx';
 import { TvGame } from '../components/TvGame.jsx';
 import { TvReady } from '../components/TvReady.jsx';
+import { SportRulesCard } from '../components/SportRulesCard.jsx';
 import { TvTutorial } from '../components/TvTutorial.jsx';
 import { TvVote } from '../components/TvVote.jsx';
 import { TvAvatars } from '../components/TvAvatars.jsx';
@@ -202,7 +203,7 @@ export default function HostStub() {
   if (lobby.phase === PHASES.COUNTDOWN) return <TvCountdown lobby={lobby} onTick={audio.onCountdown} fullscreen={fullscreen} fullscreenAvailable={fullscreenAvailable} onFullscreen={enterGameView} />;
 
   return (
-    <main className="stub host-lobby" data-party={lobby.players.length > 4} data-empty={!lobby.players.length}>
+    <main className="stub host-lobby" data-party={lobby.players.length > 4}>
       <LobbyBackdrop />
       <header className="host-lobby__heading">
         <h1>{sportName(lobby.sport)}</h1>
@@ -231,6 +232,7 @@ export default function HostStub() {
         </section>
         <div className="host-lobby__players">
           <TvReady lobby={lobby} />
+          <SportRulesCard sport={lobby.sport} format={lobby.gameOptions?.settings?.format} expanded />
         </div>
       </div>
 

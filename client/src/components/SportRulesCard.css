@@ -1,0 +1,49 @@
+.sport-rules {
+  margin-block: 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+
+details.sport-rules > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 44px;
+  padding: .85rem 1rem;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  line-height: 1.4;
+  list-style: none;
+  cursor: pointer;
+}
+
+.sport-rules > summary::-webkit-details-marker { display: none; }
+.sport-rules > summary::after {
+  content: '';
+  flex: 0 0 .5rem;
+  height: .5rem;
+  margin-right: .2rem;
+  border: solid var(--accent-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.sport-rules[open] > summary::after { transform: rotate(225deg); }
+.sport-rules > summary:focus-visible { outline: 3px solid var(--accent-top); }
+.sport-rules__goal { display: block; margin-top: .2rem; font-weight: 600; }
+
+.sport-rules dl {
+  display: grid;
+  gap: .65rem;
+  margin: 0 1rem;
+  padding: .75rem 0 1rem;
+  border-top: 1px solid var(--border);
+}
+.sport-rules dt { font-weight: 800; color: var(--accent-ink); }
+.sport-rules dd { margin: 0; color: var(--text); font-weight: 500; line-height: 1.45; }

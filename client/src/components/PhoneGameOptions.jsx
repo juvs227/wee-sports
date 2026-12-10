@@ -7,6 +7,7 @@ import {sportName} from '../lib/sports.js';
 import {ThemeToggle} from './ThemeToggle.jsx';
 import {SelectedSportIcon} from './SelectedSportIcon.jsx';
 import {SportSwitcher} from './SportSwitcher.jsx';
+import {SportRulesCard} from './SportRulesCard.jsx';
 
 /** Shared match changes belong to the first joined phone; appearance remains local to each phone. */
 export function PhoneGameOptions({lobby, slot, disabled}) {
@@ -363,6 +364,7 @@ export function PhoneGameOptions({lobby, slot, disabled}) {
                 </div>
               ) : null}
               {returnControl}
+              {playing ? <SportRulesCard sport={lobby.sport} format={settings?.format} /> : null}
               {!playing ? (
                 <p className="stub__muted">
                   Match options will be ready when play starts.
@@ -500,31 +502,19 @@ export function PhoneGameOptions({lobby, slot, disabled}) {
                           </details>
                         ) : null}
                       </>
-                    ) : (
-                      <>
-                        <p className="stub__muted">
-                          Ten frames. Strike and spare bonuses update as your
-                          next rolls finish.
-                        </p>
-                        {lobby.players.length === 1 ? (
-                          <button
-                            type="button"
-                            className="btn btn--secondary"
-                            onClick={() =>
-                              command(
-                                options.practice?.active
-                                  ? 'practice-stop'
-                                  : 'practice-start',
-                              )
-                            }
-                          >
-                            {options.practice?.active
-                              ? 'Start a new ten-frame game'
-                              : 'Practice rolls (resets score)'}
-                          </button>
-                        ) : null}
-                      </>
-                    )}
+                    ) : lobby.players.length === 1 ? (
+                      <button
+                        type="button"
+                        className="btn btn--secondary"
+                        onClick={() =>
+                          command(options.practice?.active ? 'practice-stop' : 'practice-start')
+                        }
+                      >
+                        {options.practice?.active
+                          ? 'Start a new ten-frame game'
+                          : 'Practice rolls (resets score)'}
+                      </button>
+                    ) : null}
                     <details className="phone-options-section">
                       <summary>
                         {tennis ? 'New match' : 'New bowling game'}

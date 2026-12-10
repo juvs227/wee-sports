@@ -6,6 +6,7 @@ import { request } from '../lib/socket.js';
 import { useCountdown } from '../lib/useCountdown.js';
 import { startConfirmationKey } from '../../../shared/startConfirmation.js';
 import { sportName } from '../lib/sports.js';
+import { SportRulesCard } from './SportRulesCard.jsx';
 
 export function PhoneReady({ lobby, slot, disabled = false }) {
   const [sending, setSending] = useState(false);
@@ -134,6 +135,7 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
         disabled={disabled || sending || !lobby.canStart} onClick={() => setConfirmation(confirmationKey)}>{sending ? 'Starting…' : 'Start game'}</button> : null}
     </> : null}
     {needsSetup && lobby.phase === PHASES.AVATARS ? <p className="stub__muted">Finish controller setup below to unlock Ready.</p> : null}
+    {lobby.phase === PHASES.READY ? <SportRulesCard sport={lobby.sport} format={lobby.gameOptions?.settings?.format} /> : null}
     {error ? <><p className="alert" role="alert">{errorText(error)}</p>
       <button type="button" className="btn btn--ghost" disabled={disabled || sending} onClick={() => {
         setError(null);
