@@ -1,4 +1,5 @@
 import {playerCapacity} from '../../shared/protocol.js';
+import {isBowlingArena} from '../../shared/bowlingArenas.js';
 import {BowlingMatch} from '../../src/bowling/match.ts';
 import {validSettledPins} from '../../src/bowling/rack.ts';
 import {ScoreSystem} from '../../src/Tennis/scoreSystem.ts';
@@ -68,8 +69,9 @@ export function checkpoint(sport, value) {
       if (!Number.isInteger(player.player) || player.player < 1 || player.player > playerCapacity('bowling')) fail('invalid-checkpoint');
       text(player.name, 80);
     }
-    keys(value.settings, ['aim', 'practice']);
+    keys(value.settings, ['aim', 'practice', 'arenaId']);
     if (!Number.isFinite(value.settings.aim) || Math.abs(value.settings.aim) > 1 ||
+        (value.settings.arenaId !== undefined && !isBowlingArena(value.settings.arenaId)) ||
         (value.settings.practice !== undefined && typeof value.settings.practice !== 'boolean')) fail('invalid-state');
     const ids = new Set();
     for (const pin of value.pins) {

@@ -31,6 +31,51 @@ function readyBowling(count = 4) {
   return { store, room, seats, clock, start };
 }
 
+test('saved bowling games reopen in their arena, including legacy Clubhouse games', () => {
+  for (const [savedArena, expectedArena] of [[undefined, 'clubhouse'], ['breakwater', 'breakwater'], ['orbit', 'orbit']]) {
+    let now = 0;
+    const store = new RoomStore({now: () => now});
+    const settings = savedArena ? {aim: 0, arenaId: savedArena} : {aim: 0};
+    const state = {version: 1, boundary: 'settled', settings,
+      pins: [{id: 7, standing: true, position: [-0.45, 0.145, 19.08], quaternion: [0, 0, 0, 1]}],
+      match: {version: 1, players: [{player: 1, name: 'Maya'}], deliveries: [[7]]}};
+    const room = store.createRecovery('tv', {matchId: 'saved'}, {sport: 'bowling', participantProfileId: 'owner', participantName: 'Maya', state});
+    assert.equal(room.bowlingArena, expectedArena);
+    const seat = store.join('p1', {v, code: room.code, name: 'Maya'}, 'owner');
+    assert.equal(seat.bowlingArenaLocked, true);
+    assert.equal(store.setBowlingArena('p1', {code: room.code, generation: seat.inputGeneration, arenaId: 'clubhouse'}).error, 'arena-locked');
+    store.disconnect('p1');
+    const resumed = store.resume('new-phone', {v, code: room.code, role: 'player', token: seat.token}, 'owner');
+    assert.equal(resumed.bowlingArena, expectedArena);
+    assert.equal(resumed.bowlingArenaLocked, true);
+    store.setSetup('new-phone', {setup: 'buttons'});
+    store.setReady('new-phone', {ready: true});
+    store.startGame('new-phone');
+    now += 5000;
+    store.finishCountdown(room.code);
+    store.vote('new-phone', {watch: false});
+    finishAvatarScene(store, room.code, ['new-phone']);
+    const game = store.lobby(room.code);
+    assert.deepEqual(store.recovery('tv', game).checkpoint.payload, state);
+    store.returnToLobby('tv', {gameId: game.gameId});
+    store.resolveMatch('tv', {gameId: game.gameId, choice: 'new'});
+    assert.equal(store.lobby(room.code).bowlingArenaLocked, false);
+  }
+});
+
+test('sport switches and leadership changes use the current lobby and bowling selection', () => {
+  const {store, room: {code}} = readyBowling(2);
+  const choose = (socket, arenaId) => store.setBowlingArena(socket, {code, generation: store.lobby(code).inputGeneration, arenaId});
+  assert.equal(choose('p1', 'orbit').ok, true);
+  store.remove('p1');
+  assert.equal(choose('p2', 'clubhouse').ok, true);
+  assert.equal(store.switchSport('tv', {gameId: null, sport: 'tennis'}).ok, true);
+  assert.equal(store.lobby(code).bowlingArena, undefined);
+  assert.equal(choose('p2', 'orbit').error, 'bad-sport');
+  assert.equal(store.switchSport('tv', {gameId: null, sport: 'bowling'}).ok, true);
+  assert.equal(store.lobby(code).bowlingArena, 'breakwater');
+});
+
 test('bowling supports setup for all four seats and requires each controller before ready', () => {
   const { store, room, start } = readyBowling();
   assert.equal(store.lobby(room.code).players.length, 4);

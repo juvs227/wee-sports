@@ -181,6 +181,7 @@ export function TvGame({
         players={lobby.players}
         paused={paused}
         sport={lobby.sport}
+        bowlingArena={lobby.bowlingArena}
         gameId={lobby.gameId}
         gameState={lobby.gameState}
         generation={lobby.inputGeneration}

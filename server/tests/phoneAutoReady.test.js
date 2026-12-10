@@ -11,6 +11,7 @@ vi.mock('react', async () => ({...(await vi.importActual('react')),
 vi.mock('@client/lib/socket.js', () => ({request: h.request}));
 vi.mock('@client/lib/useCountdown.js', () => ({useCountdown: () => 5}));
 import {PhoneReady} from '@client/components/PhoneReady.jsx';
+import {BowlingArenaPicker, BowlingArenaPreview} from '@client/components/BowlingArena.jsx';
 
 beforeEach(() => {
   h.effects = []; h.refs = []; h.states = []; h.request.mockReset(); h.request.mockResolvedValue({ok: true});
@@ -34,7 +35,8 @@ function mount(initial = {}) {
     previous = h.effects;
   }
   render();
-  return {render, button(label) {return nodes(tree).find(node => node.type === 'button' && text(node) === label);}, text: () => text(tree)};
+  return {render, component: type => nodes(tree).find(node => node.type === type),
+    button(label) {return nodes(tree).find(node => node.type === 'button' && text(node) === label);}, text: () => text(tree)};
 }
 
 test.each(['motion', 'buttons'])('accepted %s setup gets ready without an extra tap or starting the match', setup => {
@@ -110,4 +112,73 @@ test('cancelling or changing the roster invalidates a start confirmation', async
   f.render();f.button('Start game').props.onClick();f.render();
   await f.button('Start now').props.onClick();
   expect(h.request).toHaveBeenCalledExactlyOnceWith(EVENTS.PLAYER_START, {color: '#3b82f6'});
+});
+
+test('the bowling leader chooses an arena before starting, and a changed venue invalidates an open confirmation', async () => {
+  const ready = lobby({players: [{slot: 0, name: 'Sam', ready: true, setup: 'buttons'}],
+    inputGeneration: 12, bowlingArena: 'breakwater'});
+  const f = mount({lobby: ready});
+  const picker = f.component(BowlingArenaPicker);
+  expect(picker.props.selected).toBe('breakwater');
+  let finish;
+  h.request.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+  const selection = picker.props.onSelect('orbit');
+  picker.props.onSelect('clubhouse');
+  f.render();
+  expect(f.component(BowlingArenaPicker).props.selected).toBe('orbit');
+  expect(f.button('Start game').props.disabled).toBe(true);
+  expect(h.request).toHaveBeenCalledExactlyOnceWith(EVENTS.PLAYER_ARENA_SET,
+    {code: ready.code, arenaId: 'orbit', generation: 12});
+  finish({ok: true}); await selection;
+  f.render();
+  expect(f.component(BowlingArenaPicker).props.selected).toBe('orbit');
+  expect(f.button('Start game').props.disabled).toBe(true);
+  f.render({lobby: {...ready, bowlingArena: 'orbit'}});
+  f.render();
+  expect(f.component(BowlingArenaPicker).props.selected).toBe('orbit');
+  expect(f.button('Start game').props.disabled).toBe(false);
+  f.button('Start game').props.onClick(); f.render();
+  f.render({lobby: ready});
+  await f.button('Start now').props.onClick();
+  expect(h.request).toHaveBeenCalledTimes(1);
+});
+
+test('a rejected arena choice restores the room selection and a late reply cannot affect a new lobby', async () => {
+  const ready = lobby({players: [{slot: 0, name: 'Sam', ready: true, setup: 'buttons'}], bowlingArena: 'clubhouse'});
+  const f = mount({lobby: ready});
+  h.request.mockResolvedValueOnce({ok: false, error: 'timeout'});
+  await f.component(BowlingArenaPicker).props.onSelect('orbit');
+  f.render();
+  expect(f.component(BowlingArenaPicker).props.selected).toBe('clubhouse');
+  expect(f.text()).toContain("Couldn't reach");
+  expect(f.button('Start game').props.disabled).toBe(false);
+
+  let finish;
+  h.request.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+  const oldRequest = f.component(BowlingArenaPicker).props.onSelect('orbit');
+  f.render({lobby: {...ready, bowlingArena: 'orbit'}});
+  expect(f.button('Start game').props.disabled).toBe(true);
+  f.render({lobby: {...ready, code: 'EFGH', bowlingArena: 'breakwater'}});
+  expect(f.component(BowlingArenaPicker).props.selected).toBe('breakwater');
+  finish({ok: true}); await oldRequest; f.render();
+  expect(f.component(BowlingArenaPicker).props.selected).toBe('breakwater');
+  expect(f.button('Start game').props.disabled).toBe(false);
+});
+
+test('guests and resumed matches show a read-only arena; controller setup and tennis stay free of bowling choices', () => {
+  const players = [0, 1].map(slot => ({slot, ready: true, setup: 'buttons'}));
+  const ready = lobby({players, bowlingArena: 'clubhouse'});
+  const f = mount({lobby: ready, slot: 1});
+  expect(f.component(BowlingArenaPicker)).toBeUndefined();
+  expect(f.component(BowlingArenaPreview).props.selected).toBe('clubhouse');
+  f.render({slot: 0, lobby: {...ready, resumeGame: {gameId: 'saved'}, bowlingArenaLocked: true}});
+  expect(f.component(BowlingArenaPicker)).toBeUndefined();
+  expect(f.component(BowlingArenaPreview).props.selected).toBe('clubhouse');
+  expect(f.button('Start game')).toBeUndefined();
+  f.render({lobby: {...ready, players: [{slot: 0, setup: null}]}});
+  expect(f.component(BowlingArenaPicker)).toBeUndefined();
+  expect(f.component(BowlingArenaPreview)).toBeUndefined();
+  f.render({lobby: {...ready, sport: 'tennis'}});
+  expect(f.component(BowlingArenaPicker)).toBeUndefined();
+  expect(f.component(BowlingArenaPreview)).toBeUndefined();
 });

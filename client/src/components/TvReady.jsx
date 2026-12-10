@@ -9,6 +9,7 @@
 import { PHASES, isController } from '@wee/shared/protocol.js';
 import { CheckIcon } from './icons.jsx';
 import { TennisPlayerAvatar } from './PlayerAvatar.jsx';
+import { BowlingArenaPreview } from './BowlingArena.jsx';
 
 function GearIcon({ sport, color, name }) {
   return sport === 'bowling' ? (
@@ -40,7 +41,8 @@ export function TvReady({ lobby }) {
   const cue = lobby.resumeGame ? 'Everyone keeps their place.' : counting ? 'Starting…' : lobby.canStart && leader ? `Start from ${leader.name}’s phone` : 'Get ready on your phone';
 
   return (
-    <section className="ready" data-counting={counting} aria-label="Lobby players">
+    <section className="ready" data-counting={counting} data-sport={lobby.sport}
+      data-compact={players.length > 2} aria-label="Lobby players">
       <ul className="ready__cards" aria-label="Joined players" aria-live="polite">
         {players.map(({ slot, name, ready, setup, color, racketColor, ballColor }) => (
           <li
@@ -73,6 +75,7 @@ export function TvReady({ lobby }) {
         ))}
       </ul>
 
+      {lobby.sport === 'bowling' && <BowlingArenaPreview selected={lobby.bowlingArena} />}
       <p className="host-lobby__start-cue" role="status">{cue}</p>
     </section>
   );

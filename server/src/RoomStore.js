@@ -18,6 +18,7 @@ import {checkpoint as validateCheckpoint, validateRoomCheckpoint} from '../profi
  */
 
 import {negotiateControllerCapabilities, supportsSport} from '../../shared/controllerCapabilities.js';
+import {DEFAULT_BOWLING_ARENA, isBowlingArena} from '../../shared/bowlingArenas.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import {CODE_ALPHABET, CODE_LENGTH, COUNTDOWN_SECONDS, ERRORS, MAX_PLAYERS, NAME_MAX, OPEN_SPORTS, PHASES, PICKS, PROTOCOL_VERSION, READY_AT_PLAYERS, RECONNECT_MS, TUTORIAL_MOVES, VOTE_SECONDS, cleanName, hasTutorial, isRoomCode, isSwing, isRoll, isGameHit, isTennisState, isBowlingState, isAim, isStrokeResult, isController, isGameCommand, isGameOptions, playerCapacity} from '../../shared/protocol.js';
@@ -27,6 +28,10 @@ const COUNTDOWN_MS = COUNTDOWN_SECONDS * 1000;
 const VOTE_MS = VOTE_SECONDS * 1000;
 const AIM_INTERVAL_MS = 12;
 const PLAYER_COLORS = ['#3b82f6', '#ef4444', '#2b9a66', '#e0a100'];
+
+function bowlingArenaLocked(room) {
+  return room.phase !== PHASES.READY || Boolean(room.savedMatch || room.recoverySource?.payload);
+}
 
 function colorField(sport, target) {
   const resolvedTarget = target ?? (sport === 'bowling' ? 'ball' : 'player');
@@ -109,6 +114,7 @@ export class RoomStore {
     if (!code) return { ok: false, error: ERRORS.SERVER_BUSY };
 
     this.#rooms.set(code, { code, sport, hostId, phase: PHASES.LOBBY, players: new Map(), deadline: null, pausedAt: null, manuallyPaused: false,
+      bowlingArena: sport === 'bowling' ? DEFAULT_BOWLING_ARENA : null,
       gameId: null, matchRound: 0, inputGeneration: 0, hostEpoch: 1, profileBindings: new Map(), streams: new Map(), actionResults: new Map(), checkpoint: null, gameState: null, pendingRoll: null, seenRolls: new Set(),
       seenHits: new Set(), lastHitAt: new Map(), pendingStrokes: new Map(), soundMuted: null,
       gameOptions: null, seenCommands: new Set(), pendingGameCommand: null, vote: null, tutorial: null });
@@ -237,6 +243,20 @@ export class RoomStore {
     return { ok: true, code: room.code };
   }
 
+  setBowlingArena(socketId, payload) {
+    const member = this.#members.get(this.#sockets.get(socketId));
+    const room = member && this.#rooms.get(member.code);
+    if (member?.role !== 'player' || room.players.get(member.id)?.slot !== this.#leaderSlot(room)) return {ok: false, error: 'not-game-leader'};
+    if (room.sport !== 'bowling') return {ok: false, error: ERRORS.BAD_SPORT};
+    if (payload?.code !== room.code || payload.generation !== room.inputGeneration) return {ok: false, error: 'wrong-generation'};
+    if (!isBowlingArena(payload.arenaId)) return {ok: false, error: 'bad-arena'};
+    if (room.pausedAt !== null) return {ok: false, error: ERRORS.PAUSED};
+    if (bowlingArenaLocked(room)) return {ok: false, error: 'arena-locked'};
+    const changed = room.bowlingArena !== payload.arenaId;
+    room.bowlingArena = payload.arenaId;
+    return {ok: true, code: room.code, bowlingArena: room.bowlingArena, changed};
+  }
+
   /** The current leader starts the joined roster; larger parties need no TV configuration. */
   startGame(socketId) {
     const member = this.#members.get(this.#sockets.get(socketId));
@@ -340,12 +360,16 @@ export class RoomStore {
       return current.role === 'host' && room.recoverySource?.matchId === payload.matchId
         ? this.#sessionView(current.memberId) : {ok:false,error:ERRORS.ALREADY_IN_ROOM};
     }
+    // Saved bowling matches from before venue selection used the Clubhouse.
+    const savedArena = source.state?.settings?.arenaId ?? 'clubhouse';
+    if (source.sport === 'bowling' && !isBowlingArena(savedArena)) return {ok: false, error: 'invalid-checkpoint'};
     const result = this.createRoom(socketId, {v:PROTOCOL_VERSION,sport:source.sport,capabilities:payload.capabilities});
     if (!result.ok) return result;
     const room = this.#rooms.get(result.code);
     room.recoverySource = {matchId:payload.matchId,profileId:source.participantProfileId,name:source.participantName,payload:source.state};
+    if (room.sport === 'bowling') room.bowlingArena = savedArena;
     this.bindProfile(socketId, source.participantProfileId);
-    return {...result,recovering:true};
+    return {...this.#sessionView(room.hostId),recovering:true};
   }
 
   bindProfile(socketId, profileId) {
@@ -391,8 +415,13 @@ export class RoomStore {
     if (!this.#validateCheckpointState) return {ok: false, error: 'unsupported-checkpoint'};
     let encoded;
     try {
-      encoded = validateCheckpoint(room.sport, event.payload);
-      this.#validateCheckpointState(context.room, event.payload);
+      let payload = event.payload;
+      if (room.sport === 'bowling') {
+        if (payload?.settings?.arenaId !== undefined && payload.settings.arenaId !== room.bowlingArena) return {ok: false, error: 'invalid-checkpoint'};
+        payload = {...payload, settings: {...payload?.settings, arenaId: room.bowlingArena}};
+      }
+      encoded = validateCheckpoint(room.sport, payload);
+      this.#validateCheckpointState(context.room, payload);
     } catch {return {ok: false, error: 'invalid-checkpoint'};}
     if (room.checkpoint?.encoded === encoded) return {ok: true, code: room.code, checkpoint: room.checkpoint, duplicate: true};
     if (event.expectedRevision !== (room.checkpoint?.revision ?? 0)) return {ok: false, error: 'revision-conflict', revision: room.checkpoint?.revision ?? 0};
@@ -427,6 +456,7 @@ export class RoomStore {
     if (room.sport === payload.sport) return {ok: true, code: room.code};
     room.recoverySource = null;
     room.sport = payload.sport;
+    room.bowlingArena = room.sport === 'bowling' ? DEFAULT_BOWLING_ARENA : null;
     // Motion grips are sport-specific. Touch setup remains valid across sports.
     for (const player of room.players.values()) if (player.setup === 'motion') player.setup = null;
     room.deadline = null;
@@ -822,8 +852,9 @@ export class RoomStore {
       room.deadline = null;
       return { code };
     }
+    // The checkpoint now belongs to this match, including when the tutorial vote follows.
+    if (room.recoverySource) room.recoverySource.payload = null;
     if (!hasTutorial(room.sport) || [...room.players.values()].every(player => player.skipTutorial)) {
-      if (room.recoverySource) room.recoverySource.payload = null;
       room.phase = PHASES.AVATARS;
       room.deadline = null;
       return { code };
@@ -849,6 +880,7 @@ export class RoomStore {
       .map(member => ({ role: member.role, name: member.role === 'host' ? 'TV' : room.players.get(member.id)?.name,
         msLeft: this.#keepHost(member) ? null : Math.max(0, this.#graceMs - (this.#now() - member.disconnectedAt)) }));
     return { code: room.code, sport: room.sport, phase: room.phase, players, countdown, leaderSlot: this.#leaderSlot(room), canStart: this.#canStart(room),
+      ...(room.sport === 'bowling' ? {bowlingArena: room.bowlingArena, bowlingArenaLocked: bowlingArenaLocked(room)} : {}),
       vote: this.#voteView(room), tutorial: this.#tutorialView(room),
       paused: room.pausedAt !== null, manuallyPaused: room.manuallyPaused, reconnecting,
       setupPending: players.filter(player => isController(room.sport, player.slot) && !player.setup).map(player => player.name),

@@ -10,7 +10,7 @@ const NO_PLAYERS = [];
 /** Authenticated bridge between the lobby and an isolated WebGL game/controller.
  * Owns input delivery, lifecycle gating, checkpoint recovery, and feedback.
  */
-export function GameFrame({ code, controller = false, controllerIntent = null, onControllerMode, player = 1, players = NO_PLAYERS, sport = 'tennis', gameId, gameState, generation = 0, hostEpoch = 1, matchRound = 0, playing = true, paused = false, manuallyPaused = false, showPause = paused, pauseMessage, phase = null, tutorialStep = null, tutorialMove = null, onTutorialAttempt, onAudio, onPauseToggle, onSwing }) {
+export function GameFrame({ code, controller = false, controllerIntent = null, onControllerMode, player = 1, players = NO_PLAYERS, sport = 'tennis', bowlingArena, gameId, gameState, generation = 0, hostEpoch = 1, matchRound = 0, playing = true, paused = false, manuallyPaused = false, showPause = paused, pauseMessage, phase = null, tutorialStep = null, tutorialMove = null, onTutorialAttempt, onAudio, onPauseToggle, onSwing }) {
   const frame = useRef(null);
   const diagnosticScope = `bridge.${controller ? 'phone' : 'tv'}.${sport}`;
   const diagnosticRef = useRef(null);
@@ -109,7 +109,8 @@ export function GameFrame({ code, controller = false, controllerIntent = null, o
     // tutorial names the move this phone is learning, so the controller can watch for it.
     const tutorial = controller && phase === PHASES.TUTORIAL && Number.isInteger(tutorialStep) && tutorialMove
       ? { step: tutorialStep, move: tutorialMove } : null;
-    post({ type: 'wee:lobby-state', paused: paused || connection !== 'online' || (!controller && recovering.current), manuallyPaused, connected: connection === 'online', players, playing, sport, gameId, generation, inputGeneration: generation, hostEpoch, phase, tutorial });
+    post({ type: 'wee:lobby-state', paused: paused || connection !== 'online' || (!controller && recovering.current), manuallyPaused, connected: connection === 'online', players, playing, sport, gameId, generation, inputGeneration: generation, hostEpoch, phase, tutorial,
+      ...(!controller && sport === 'bowling' ? {bowlingArena} : {}) });
     if (controller && controllerIntent) post({type:'wee:controller-intent', ...controllerIntent});
     if (controller && sport === 'bowling') post({ type: 'wee:bowling-state', ...gameState,
       canRoll: playing && !paused && connection === 'online' && gameState?.phase === 'ready' && gameState.currentPlayer === player });
@@ -382,7 +383,7 @@ export function GameFrame({ code, controller = false, controllerIntent = null, o
       socket.off(EVENTS.GAME_HIT, hit);
       socket.off(EVENTS.GAME_STROKE_RESULT, strokeResult);
     };
-  }, [paused, manuallyPaused, connection, src, controller, controllerIntent, onControllerMode, attempt, players, playing, sport, gameId, gameState, generation, hostEpoch, matchRound, player, phase, tutorialStep, tutorialMove, onTutorialAttempt, onAudio, onPauseToggle, onSwing]);
+  }, [paused, manuallyPaused, connection, src, controller, controllerIntent, onControllerMode, attempt, players, playing, sport, bowlingArena, gameId, gameState, generation, hostEpoch, matchRound, player, phase, tutorialStep, tutorialMove, onTutorialAttempt, onAudio, onPauseToggle, onSwing]);
   return (
     <div className={`game-frame ${controller ? 'game-frame--phone' : ''}`}>
       {loading ? <p role="status">{failed ? 'Taking too long to load.' : `Loading ${controller ? 'controller' : sport}…`}

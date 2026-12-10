@@ -48,6 +48,8 @@ function fixture(sport = 'tennis', count = 2) {
 for (const sport of ['bowling', 'tennis']) {
   test(`${sport}: Continue restores the last completed turn and New game clears it`, () => {
     const {store, room, clock, start} = fixture(sport, 1);
+    const selectArena = arenaId => store.setBowlingArena('p1', {code: room.code, generation: store.lobby(room.code).inputGeneration, arenaId});
+    if (sport === 'bowling') assert.equal(selectArena('orbit').ok, true);
     const gameId = start();
     const payload = sport === 'tennis'
       ? {version: 1, boundary: 'point', humanOpponent: false, serveAttempt: 2,
@@ -67,6 +69,7 @@ for (const sport of ['bowling', 'tennis']) {
     assert.equal(store.saveCheckpoint('tv', save).error, 'unstable-checkpoint');
     assert.equal(store.returnToLobby('p1', {gameId}, 'player').ok, true);
     assert.equal(store.lobby(room.code).resumeGame.gameId, gameId);
+    if (sport === 'bowling') assert.equal(selectArena('breakwater').error, 'arena-locked');
     store.setReady('p1', {ready: true});
     assert.equal(store.resolveMatch('tv', {gameId, choice: 'continue'}).ok, true);
     clock.now += 5000;
@@ -74,11 +77,14 @@ for (const sport of ['bowling', 'tennis']) {
     const resumed = store.lobby(room.code);
     assert.equal(resumed.phase, PHASES.GAME);
     assert.equal(resumed.gameId, gameId);
-    assert.deepEqual(store.recovery('tv', {gameId, hostEpoch: resumed.hostEpoch}).checkpoint.payload, payload);
+    const expectedPayload = sport === 'bowling' ? {...payload, settings: {...payload.settings, arenaId: 'orbit'}} : payload;
+    assert.deepEqual(store.recovery('tv', {gameId, hostEpoch: resumed.hostEpoch}).checkpoint.payload, expectedPayload);
+    if (sport === 'bowling') assert.equal(resumed.bowlingArena, 'orbit');
     assert.equal(store.saveCheckpoint('tv', save).error, 'wrong-generation');
 
     assert.equal(store.returnToLobby('tv', {gameId}).ok, true);
     assert.equal(store.resolveMatch('tv', {gameId, choice: 'new'}).ok, true);
+    if (sport === 'bowling') assert.equal(selectArena('clubhouse').ok, true);
     assert.notEqual(start(), gameId);
     assert.equal(store.lobby(room.code).recovery.available, false);
   });

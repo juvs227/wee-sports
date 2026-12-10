@@ -46,6 +46,53 @@
 .host-lobby__resume p { color: var(--text-muted); }
 .host-lobby__resume .btn { min-height: 3.5rem; }
 
+.ready[data-sport='bowling'] .ready-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: .55rem .8rem;
+}
+
+.ready[data-sport='bowling'] .ready-card__player canvas {
+  width: 2.8rem !important;
+  height: 2.8rem !important;
+}
+
+.ready[data-sport='bowling'] .ready-card__visuals > svg {
+  width: 2rem;
+  height: 2rem;
+}
+
+.ready[data-sport='bowling'] .host-lobby__start-cue {
+  margin-top: .1rem;
+  text-align: center;
+}
+
+@media (min-width: 701px) {
+  .ready[data-sport='bowling'][data-compact='true'] .ready__cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .45rem;
+  }
+
+  .ready[data-sport='bowling'][data-compact='true'] .ready-card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .15rem;
+    padding: .35rem .65rem;
+  }
+
+  .ready[data-sport='bowling'][data-compact='true'] .ready-card__player canvas {
+    width: 2rem !important;
+    height: 2rem !important;
+  }
+
+  .ready[data-sport='bowling'][data-compact='true'] .ready-card__status {
+    font-size: .85rem;
+  }
+
+  .ready[data-sport='bowling'][data-compact='true'] .arena-preview > img {
+    height: clamp(7.5rem, 19vh, 11rem);
+  }
+}
+
 @media (max-width: 700px) {
   .host-lobby__mark { opacity: .065; }
   .host-lobby__mark:nth-child(n+5) { display: none; }

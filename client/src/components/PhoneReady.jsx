@@ -7,6 +7,7 @@ import { useCountdown } from '../lib/useCountdown.js';
 import { startConfirmationKey } from '../../../shared/startConfirmation.js';
 import { sportName } from '../lib/sports.js';
 import { SportRulesCard } from './SportRulesCard.jsx';
+import { BowlingArenaPicker, BowlingArenaPreview } from './BowlingArena.jsx';
 
 export function PhoneReady({ lobby, slot, disabled = false }) {
   const [sending, setSending] = useState(false);
@@ -14,13 +15,16 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
   const [attempt, setAttempt] = useState(0);
   const [playerColor, setPlayerColor] = useState('#3b82f6');
   const [objectColor, setObjectColor] = useState('#ffffff');
+  const [arenaChange, setArenaChange] = useState(null);
+  const [arenaError, setArenaError] = useState(null);
   const pending = useRef(false);
   const dialog = useRef(null);
   const [confirmation, setConfirmation] = useState(null);
   const confirmationKey = disabled ? null : startConfirmationKey(lobby);
   const current = useRef(null);
-  const boundary = `${lobby.code}:${lobby.sport}:${lobby.gameId}:${lobby.phase}:${lobby.inputGeneration ?? 0}:${slot}`;
+  const boundary = `${lobby.code}:${lobby.sport}:${lobby.gameId}:${lobby.phase}:${lobby.inputGeneration ?? 0}:${slot}:${lobby.leaderSlot}`;
   if (current.current?.key !== boundary) current.current = { key: boundary };
+  const pendingArena = arenaChange?.scope === current.current ? arenaChange : null;
 
   const counting = lobby.phase === PHASES.COUNTDOWN;
   const secondsLeft = useCountdown(counting ? lobby.countdown?.msLeft : null);
@@ -36,6 +40,8 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
   const objectTarget = lobby.sport === 'bowling' ? 'ball' : 'racket';
   const objectColorField = lobby.sport === 'bowling' ? 'ballColor' : 'racketColor';
   const defaultObjectColor = playerColor;
+  const arenaSetup = lobby.sport === 'bowling' && lobby.phase === PHASES.READY;
+  const canChooseArena = arenaSetup && isLeader && !needsSetup && !lobby.resumeGame && !lobby.bowlingArenaLocked;
 
   useEffect(() => {
     if (confirmation && confirmation === confirmationKey && isLeader) dialog.current?.showModal();
@@ -51,8 +57,17 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
   useEffect(() => {
     setError(null);
     setSending(false);
+    setArenaChange(null);
+    setArenaError(null);
     pending.current = false;
   }, [boundary]);
+
+  useEffect(() => {
+    if (pendingArena?.accepted && lobby.bowlingArena === pendingArena.id) {
+      pending.current = false;
+      setArenaChange(null);
+    }
+  }, [pendingArena, lobby.bowlingArena]);
 
   useEffect(() => {
     if (lobby.phase !== PHASES.READY || ready || needsSetup || disabled) return;
@@ -86,6 +101,26 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
     if (!result?.ok) setError(result?.error ?? 'disconnected');
   }
 
+  async function chooseArena(arenaId) {
+    if (!canChooseArena || disabled || pending.current || arenaId === lobby.bowlingArena) return;
+    const scope = current.current;
+    pending.current = true;
+    setArenaChange({id: arenaId, scope, accepted: false});
+    setArenaError(null);
+    const result = await request(EVENTS.PLAYER_ARENA_SET, {
+      arenaId, code: lobby.code, generation: lobby.inputGeneration,
+    });
+    if (current.current !== scope) return;
+    if (result?.ok) {
+      // The radio stays selected until the shared room snapshot catches up.
+      setArenaChange({id: arenaId, scope, accepted: true});
+    } else {
+      pending.current = false;
+      setArenaChange(null);
+      setArenaError(result?.error ?? 'disconnected');
+    }
+  }
+
   async function setAvatarReady(nextReady) {
     if (sending || disabled || needsSetup) return;
     setSending(true);
@@ -95,8 +130,8 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
     if (!result?.ok) setError(result?.error ?? 'disconnected');
   }
 
-  return <section className="phone-ready">
-    {supportsColorPicker && ownSeat ? (
+  return <section className={`phone-ready${arenaSetup ? ' phone-ready--arena' : ''}`}>
+    {supportsColorPicker && ownSeat && !arenaSetup ? (
       <div className="seat" style={{ justifyContent: 'center', marginBottom: '1rem' }}>
         <span className="seat__badge" data-slot={ownSeat.slot}>P{ownSeat.slot + 1}</span>
         <span>{ownSeat.name}</span>
@@ -132,8 +167,17 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
         : !ready ? 'Connecting your controls…'
           : isLeader ? `${count} ${count === 1 ? 'player' : 'players'} connected. Start when everyone’s here.`
             : `You’re ready. ${leader?.name || 'The first player'} starts the game.`}</p>
+      {arenaSetup && !needsSetup && (canChooseArena
+        ? <BowlingArenaPicker selected={pendingArena?.id ?? lobby.bowlingArena} onSelect={chooseArena}
+            disabled={disabled || sending} saving={Boolean(pendingArena)} />
+        : <BowlingArenaPreview selected={lobby.bowlingArena} />)}
+      {canChooseArena && arenaError && <p className="alert" role="alert">
+        {arenaError === 'wrong-generation' ? 'The lobby changed. Choose your arena again.' : errorText(arenaError)}
+      </p>}
       {isLeader && !lobby.resumeGame ? <button type="button" className="btn btn--primary phone-ready__btn"
-        disabled={disabled || sending || !lobby.canStart} onClick={() => setConfirmation(confirmationKey)}>{sending ? 'Starting…' : 'Start game'}</button> : null}
+        disabled={disabled || sending || Boolean(pendingArena) || !lobby.canStart} onClick={() => {
+          if (!pending.current) setConfirmation(confirmationKey);
+        }}>{sending ? 'Starting…' : 'Start game'}</button> : null}
     </> : null}
     {needsSetup && lobby.phase === PHASES.AVATARS ? <p className="stub__muted">Finish controller setup below to unlock Ready.</p> : null}
     {error ? <><p className="alert" role="alert">{errorText(error)}</p>

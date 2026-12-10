@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BOWLING_ARENAS } from '../shared/bowlingArenas.js';
 
 const buildDir = resolve(fileURLToPath(new URL('../', import.meta.url)), process.env.WEE_BUILD_DIR || 'dist');
 
@@ -20,6 +21,14 @@ for (const page of ['index', 'game', 'controller', 'bowling']) {
   if (!html.includes('type="module"')) throw new Error(`Missing built entry point: ${page}`);
 }
 console.log('Verified all four built pages');
+
+for (const {id} of BOWLING_ARENAS) {
+  const preview = readFileSync(resolve(buildDir, 'assets/bowling-arenas', id + '.webp'));
+  if (preview.toString('ascii', 0, 4) !== 'RIFF' || preview.toString('ascii', 8, 12) !== 'WEBP') {
+    throw new Error(`Invalid bowling arena preview: ${id}`);
+  }
+}
+console.log('Verified bowling arena previews');
 
 const font = readFileSync(resolve(buildDir, 'fonts/nunito-latin-variable.woff2'));
 if (font.toString('ascii', 0, 4) !== 'wOF2') throw new Error('Missing local controller font');
