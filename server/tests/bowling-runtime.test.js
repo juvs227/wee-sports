@@ -221,10 +221,14 @@ test('pause and starting the next roll clear a spare or strike callout immediate
 
 test('a final fill-ball strike appears before the ranking, then a phone restart clears both', async () => {
   await import('@wee/src/bowlingMain.ts'); state({});
+  const counter = document.getElementById('frame-counter');
+  expect(counter.hidden).toBe(false);
   for (let roll = 0; roll < 12; roll++) {
+    expect(counter.textContent).toBe(`Frame [${Math.min(roll + 1, 10)}/10]`);
     runtime.match.record([]);
     runtime.world.onState(runtime.world.getState());
   }
+  expect(counter.textContent).toBe('Frame [10/10]');
   expect(document.getElementById('callout-title').textContent).toBe('Strike!');
   expect(document.getElementById('results').hidden).toBe(true);
   const row = document.getElementById('score-body').children[0];
@@ -245,6 +249,7 @@ test('a final fill-ball strike appears before the ranking, then a phone restart 
   expect(document.getElementById('results').hidden).toBe(true);
   expect(document.getElementById('roll-callout').hidden).toBe(true);
   expect(document.getElementById('frame-label').textContent).toBe('Frame 1 / 10 · Ball 1');
+  expect(counter.textContent).toBe('Frame [1/10]');
   expect(document.getElementById('score-body').children[0].children[11].textContent).toBe('0');
   expect(document.getElementById('result-winner').textContent).toBe('');
   expect(document.getElementById('ranking').children).toHaveLength(0);

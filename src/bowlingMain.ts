@@ -100,6 +100,10 @@ function render(state: BowlingState): void {
   if (paused || state.phase === 'rolling' || !state.lastRoll) clearCallout();
   if (state.phase !== 'rolling') audioEvent('roll-end');
   const player = state.players.find(p => p.player === state.currentPlayer);
+  const counter = el('frame-counter');
+  const frameText = `Frame [${state.frame}/10]`;
+  if (counter.textContent !== frameText) counter.textContent = frameText;
+  counter.hidden = false;
   el('frame-label').textContent = state.complete
     ? 'Final · 10 frames'
     : `Frame ${state.frame} / 10 · Ball ${state.ball}`;
@@ -329,6 +333,7 @@ function receive(event: MessageEvent): void {
       try {
         create(players);
       } catch (error) {
+        el('frame-counter').hidden = true;
         el('frame-label').textContent = 'Lane unavailable';
         el('roll-status').textContent =
           'Enable hardware acceleration, then reload the TV page.';
