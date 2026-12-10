@@ -78,14 +78,17 @@ test('the TV publishes a point once and restores its checkpoint before resuming'
   const checkpoints = () => parent.postMessage.mock.calls.map(([m]) => m).filter(m => m.type === 'wee:game-checkpoint');
   expect(checkpoints()).toHaveLength(1);
   const payload = checkpoints()[0].payload;
-  expect(payload).toMatchObject({...boundary, settings: {...boundary.settings, splitView: true}});
+  expect(payload).toMatchObject({...boundary, settings: {...boundary.settings, splitView: false}});
   state({paused: true});
   runtime.world.restoreCheckpoint.mockReturnValue(true);
-  const post = (type, gameId) => listeners.get('message')({source: parent, origin: location.origin, data: {type, gameId, payload}});
+  // Before the single-camera update, solo checkpoints saved the bot's view by default.
+  const legacy = {...payload, settings: {...payload.settings, splitView: true}};
+  const post = (type, gameId) => listeners.get('message')({source: parent, origin: location.origin, data: {type, gameId, payload: legacy}});
   post('wee:restore-checkpoint', 'other-match');
   expect(runtime.world.restoreCheckpoint).not.toHaveBeenCalled();
   post('wee:restore-checkpoint', 'solo-match');
-  expect(runtime.world.restoreCheckpoint).toHaveBeenCalledWith(payload);
+  expect(runtime.world.restoreCheckpoint).toHaveBeenCalledWith(legacy);
+  expect(runtime.world.setSplitScreen).toHaveBeenLastCalledWith(false);
   expect(parent.postMessage).toHaveBeenCalledWith({type: 'wee:restore-checkpoint-result', gameId: 'solo-match', ok: true}, location.origin);
   post('wee:checkpoint-request', 'solo-match');
   expect(checkpoints()).toHaveLength(2);
@@ -242,9 +245,9 @@ test('tennis audio follows real game events, not score polls, and pauses with th
   expect(runtime.sound.play).not.toHaveBeenCalled(); // Homepage context owns every sound.
 });
 
-test('solo shows both views and actual stroke results carry the current match ID', async () => {
+test('solo uses one full court view and actual stroke results carry the current match ID', async () => {
   await import('@wee/src/main.ts'); state({});
-  expect(runtime.world.setSplitScreen).toHaveBeenLastCalledWith(true);
+  expect(runtime.world.setSplitScreen).toHaveBeenLastCalledWith(false);
   runtime.world.onStrokeResult({ id: 'stroke-1', player: 1, result: 'hit', reason: 'Good contact', receivedToContactMs: 75 });
   expect(parent.postMessage).toHaveBeenLastCalledWith({ type: 'wee:stroke-result', gameId: 'solo-match',
     id: 'stroke-1', player: 1, result: 'hit', reason: 'Good contact', receivedToContactMs: 75 }, location.origin);
@@ -284,6 +287,10 @@ test('phone options apply existing game settings and split views, then publish a
   expect(options()).toHaveLength(count);
   state({ connected: false }); state({ connected: true });
   expect(options()).toHaveLength(count + 1);
+  command({ id: 'opt-in', action: 'configure', settings: { splitView: true } });
+  expect(runtime.world.setSplitScreen).toHaveBeenLastCalledWith(true);
+  state({ gameId: 'new-solo-match' });
+  expect(runtime.world.setSplitScreen).toHaveBeenLastCalledWith(false);
 });
 
 test('new-match retries acknowledge once without resetting a second time', async () => {
@@ -299,7 +306,7 @@ test('new-match retries acknowledge once without resetting a second time', async
   expect(runtime.world.startRound).toHaveBeenCalledOnce();
 });
 
-test('solo practice controls work while human-opponent commands cannot enable practice or hide their view', async () => {
+test('solo practice controls work and a second human seat switches the TV to two views', async () => {
   await import('@wee/src/main.ts'); state({});
   command({ action: 'practice-start', stroke: 'backhand', hand: 'Left' });
   expect(runtime.world.startPractice).toHaveBeenLastCalledWith('backhand', 'Left');
@@ -313,6 +320,8 @@ test('solo practice controls work while human-opponent commands cannot enable pr
   expect(runtime.world.startPractice).toHaveBeenCalledOnce();
   expect(runtime.world.configure).not.toHaveBeenCalled();
   expect(runtime.world.setSplitScreen).toHaveBeenLastCalledWith(true);
+  state({});
+  expect(runtime.world.setSplitScreen).toHaveBeenLastCalledWith(false);
 });
 
 test('a completed set announces its winner once, then continues the match until two sets are won', async () => {

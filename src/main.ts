@@ -52,7 +52,7 @@ async function main(): Promise<void> {
   const deliveredCommands = new Map<string, {ok: boolean; error?: string}>();
   let names = ['Player 1', 'Bot'];
   let humanOpponent = false;
-  world.setSplitScreen(true);
+  world.setSplitScreen(false);
   if (!embedded) world.start();
   new InputController(input =>
     world.setPlayerInput(paused ? {moveX: 0, moveZ: 0} : input, 1),
@@ -91,7 +91,7 @@ async function main(): Promise<void> {
       <label>Bot challenge <select id="bot-level"><option value="standard">Standard</option><option value="beginner">Beginner</option></select></label>
       <label><input id="auto" type="checkbox" checked> Automatic movement</label>
       <label><input id="timing-assist" type="checkbox" checked> Timing assistance</label>
-      <label id="split-label"><input id="split-view" type="checkbox" checked> Show my view and the bot’s view</label>
+      <label id="split-label"><input id="split-view" type="checkbox"> Show my view and the bot’s view</label>
       <label id="bot-label"><input id="bot" type="checkbox" checked> Player 2 bot</label>
       </div>
       <section id="practice-controls" class="tennis-practice">
@@ -511,6 +511,7 @@ async function main(): Promise<void> {
       }
       if (event.data.type === 'wee:restore-checkpoint') {
         const payload = event.data.payload;
+        // Older solo saves include the bot camera. Keep this session's view on resume.
         const ok = world.restoreCheckpoint(payload);
         if (ok) {
           announcedSets = world.getScore().completedSets.length;
@@ -518,10 +519,6 @@ async function main(): Promise<void> {
           publishedState = '';
           publishedOptions = '';
           publishedCheckpoint = '';
-          if (typeof payload.settings.splitView === 'boolean') {
-            split.checked = payload.settings.splitView;
-            world.setSplitScreen(humanOpponent || split.checked);
-          }
         }
         window.parent.postMessage(
           {type: 'wee:restore-checkpoint-result', gameId: activeGameId, ok},
@@ -566,6 +563,7 @@ async function main(): Promise<void> {
       deliveredCommands.clear();
       publishedOptions = '';
       publishedCheckpoint = '';
+      split.checked = false;
     }
     activeGameId = nextGameId;
     names = [p1?.name ?? 'Player 1', p2?.name ?? 'Bot'];

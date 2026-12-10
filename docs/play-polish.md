@@ -126,7 +126,7 @@ input used desktop buttons; real phone sensor latency remains a device check.
 
 - **Tennis:** the selected Park Club design is now in the game. Low-detail trees,
   hedges and a path replace the debug grid; a higher camera frames the whole
-  court with less empty sky. Both views remain on by default in solo play.
+  court with less empty sky. The player camera fills the TV in solo play.
   The team's court, net, player models, motion classifier, hitboxes, scoring and
   ball physics are unchanged. Lighting and camera changes are cosmetic.
 - **TV display:** only the Wee brand, sport and room code stay in the header.
@@ -135,7 +135,7 @@ input used desktop buttons; real phone sensor latency remains a device check.
   remain in a small TV display menu, available on hover, keyboard focus or touch.
 - **Phone controls:** the speaker button controls TV sound; the adjacent options
   button opens appearance and live match controls. Player 1 can change assistance,
-  bot challenge, timing, solo views, practice and match length, or start a new
+  bot challenge, timing, practice and match length, or start a new
   game. Other players keep their own appearance controls and shared sound toggle.
   New-game actions ask for a second tap because they reset everyone's score.
 - **Command delivery:** settings use an authenticated, allowlisted route scoped
