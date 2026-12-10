@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { EVENTS } from '@wee/shared/protocol.js';
 import { request } from '../lib/socket.js';
 import { TennisPlayerAvatar } from './PlayerAvatar.jsx';
-import { SportRulesCard } from './SportRulesCard.jsx';
 
 function EquipmentAvatar({ bowling, color, name, slot, style }) {
   const label = bowling ? `${name}'s bowling ball` : `${name}'s tennis racket`;
@@ -45,7 +44,7 @@ function EquipmentAvatar({ bowling, color, name, slot, style }) {
   );
 }
 
-/** Pre-match screen while players review the rules, choose colors and ready up. */
+/** Players choose their colors before the tutorial vote. */
 export function TvAvatars({ lobby }) {
   const readyCount = lobby.players.filter((player) => player.ready).length;
   const bowling = lobby.sport === 'bowling';
@@ -91,7 +90,6 @@ export function TvAvatars({ lobby }) {
         <h1>Get ready to play!</h1>
         <p>{readyCount}/{lobby.players.length} ready. Set colors here or on each phone, then press Ready.</p>
       </div>
-      <SportRulesCard sport={lobby.sport} format={lobby.gameOptions?.settings?.format} expanded />
       {colorError ? <p role="alert">Could not save color. Try again.</p> : null}
       <div style={{ display: 'flex', justifyContent: 'center', gap: '2rem', flexWrap: 'wrap' }}>
         {lobby.players.map((player) => {

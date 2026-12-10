@@ -48,11 +48,28 @@ details.sport-rules > summary {
 .sport-rules dt { font-weight: 800; color: var(--accent-ink); }
 .sport-rules dd { margin: 0; color: var(--text); font-weight: 500; line-height: 1.45; }
 
-.tv-avatars > .sport-rules { width: min(100%, 72rem); margin: 0; }
+.pregame-rules { text-align: center; }
+.pregame-rules .sport-rules header { padding: 1rem; }
+.pregame-rules .sport-rules :is(h1, h2) { margin: 0; font-size: 1.6rem; line-height: 1.15; }
+.pregame-rules__status { margin-block: 1rem .5rem; font-weight: 800; }
+.pregame-rules .btn { width: 100%; min-height: 3.5rem; }
+.pregame-rules--tv {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-height: 100dvh;
+  padding: var(--gutter);
+}
+.pregame-rules--tv .sport-rules { width: min(100%, 68rem); margin: 0; }
+.pregame-rules--tv .sport-rules header { padding: clamp(1rem, 3vw, 2rem); }
+.pregame-rules--tv .sport-rules h1 { font-size: clamp(2rem, 4vw, 4rem); }
+.pregame-rules--tv .sport-rules__goal { margin-top: .5rem; font-size: clamp(1.15rem, 2vw, 1.6rem); }
 @media (min-width: 48rem) {
-  .tv-avatars .sport-rules dl {
+  .pregame-rules--tv .sport-rules dl {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1.5rem;
-    font-size: clamp(1rem, 1.25vw, 1.25rem);
+    margin-inline: clamp(1rem, 3vw, 2rem);
+    padding-block: 1.5rem;
+    font-size: clamp(1rem, 1.45vw, 1.35rem);
   }
 }

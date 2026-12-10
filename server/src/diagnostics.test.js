@@ -8,6 +8,7 @@ import {DIAGNOSTICS_PROBE} from '../../shared/diagnostics.js';
 import {createControllerCapabilities} from '../../shared/controllerCapabilities.js';
 import {createGameServer} from './app.js';
 import {RoomStore} from './RoomStore.js';
+import {finishPregameOnPhones} from '../tests/pregame.js';
 
 test('relay diagnostics require membership, are rate-limited and expose only opted-in local stages', async t => {
   let now = 1000;
@@ -32,9 +33,7 @@ test('relay diagnostics require membership, are rate-limited and expose only opt
   await send(phone, EVENTS.PLAYER_SETUP, {setup: 'buttons'});
   await send(phone, EVENTS.PLAYER_READY, {ready: true, skipTutorial: true});
   await send(phone, EVENTS.PLAYER_START, {});
-  now += 5000; store.finishCountdown(room.code);
-  await send(phone, EVENTS.PLAYER_READY, {ready: true});
-  await send(phone, EVENTS.TUTORIAL_VOTE, {watch: false});
+  await finishPregameOnPhones(store, room.code, [phone], ms => {now += ms;});
   assert.equal((await send(phone, DIAGNOSTICS_PROBE, {enabled: true})).ok, true);
   assert.equal((await send(phone, DIAGNOSTICS_PROBE, {enabled: true})).error, 'rate-limited');
   const lobby = store.lobby(room.code);

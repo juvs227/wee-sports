@@ -34,6 +34,10 @@ In case a player struggle to pass a tutorial, he/she may also press "skip this m
 
 ![5_phone](user_manual_pictures/5_phone.png)
 
+## Match rules and countdown
+
+After avatar selection and the optional tutorial, the TV and every phone show the rules for the selected sport. Take as long as you need to read them. When everyone has tapped **Ready to play** on their phone, the five-second countdown begins. The match starts at the end of the countdown.
+
 ## Tennis
 ![6_tennis](user_manual_pictures/6_tennis.png)
 

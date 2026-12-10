@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
 import {io} from 'socket.io-client';
-import {EVENTS, PROTOCOL_VERSION as v, VOTE_SECONDS} from '@wee/shared/protocol.js';
+import {EVENTS, PROTOCOL_VERSION as v} from '@wee/shared/protocol.js';
 import {sendSwingRequest} from '@wee/src/network/swingRequest.js';
 import {createGameServer} from '@server/src/app.js';
 import {RoomStore} from '@server/src/RoomStore.js';
 import {createDirectInput} from '@client/lib/directInput.js';
-import {finishAvatarScene} from './finishAvatarScene.js';
+import { finishPregame } from './pregame.js';
 
 const send = (socket, event, data = {}) => socket.timeout(2000).emitWithAck(event, data);
 function transportTrace(transports) {
@@ -42,9 +42,7 @@ async function fixture(t, transport = 'websocket') {
   const start = async () => {
     await send(phone, EVENTS.PLAYER_READY, {ready: true});
     await send(phone, EVENTS.PLAYER_START, {});
-    now += 5000; store.finishCountdown(room.code);
-    now += VOTE_SECONDS * 1000; store.expireVote(room.code);
-    finishAvatarScene(store, room.code, [phone.id]);
+    finishPregame(store, room.code, [phone.id], ms => { now += ms; });
     return store.lobby(room.code).gameId;
   };
   const gameId = await start();

@@ -10,6 +10,7 @@ import { TvReady } from '../components/TvReady.jsx';
 import { TvTutorial } from '../components/TvTutorial.jsx';
 import { TvVote } from '../components/TvVote.jsx';
 import { TvAvatars } from '../components/TvAvatars.jsx';
+import { PregameRules } from '../components/PregameRules.jsx';
 import { ThemeToggle } from '../components/ThemeToggle.jsx';
 import { LobbyBackdrop } from '../components/LobbyBackdrop.jsx';
 import { errorText } from '../lib/errors.js';
@@ -30,7 +31,7 @@ export default function HostStub() {
   const { url, loading: phoneLinkLoading, status: phoneLinkStatus } = usePhoneLink(code);
   const { snapshot: lobby, reconnecting, ended, storageWarning, leave } = useReconnect('host', code);
   const audio = useTvAudio(lobby, reconnecting || Boolean(ended));
-  // Holds the vote's reveal on screen for a moment before the tutorial or game.
+  // Holds the vote's reveal on screen for a moment before the tutorial or rules.
   // A vote cancelled by someone leaving has nothing to reveal.
   const revealing = useRevealHold(lobby?.phase) && Boolean(lobby?.vote?.picks);
   const [startError, setStartError] = useState(null);
@@ -199,6 +200,7 @@ export default function HostStub() {
   if (lobby.phase === PHASES.VOTE || revealing) return <TvVote lobby={lobby} />;
   if (lobby.phase === PHASES.TUTORIAL) return <TvTutorial lobby={lobby} />;
   if (lobby.phase === PHASES.AVATARS) return <TvAvatars lobby={lobby} />;
+  if (lobby.phase === PHASES.RULES) return <PregameRules key={lobby.gameId} lobby={lobby} />;
   if (lobby.phase === PHASES.COUNTDOWN) return <TvCountdown lobby={lobby} onTick={audio.onCountdown} fullscreen={fullscreen} fullscreenAvailable={fullscreenAvailable} onFullscreen={enterGameView} />;
 
   return (

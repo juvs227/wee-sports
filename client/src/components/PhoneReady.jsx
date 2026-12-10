@@ -6,7 +6,6 @@ import { request } from '../lib/socket.js';
 import { useCountdown } from '../lib/useCountdown.js';
 import { startConfirmationKey } from '../../../shared/startConfirmation.js';
 import { sportName } from '../lib/sports.js';
-import { SportRulesCard } from './SportRulesCard.jsx';
 import { BowlingArenaPicker, BowlingArenaPreview } from './BowlingArena.jsx';
 
 export function PhoneReady({ lobby, slot, disabled = false }) {
@@ -27,7 +26,7 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
   const pendingArena = arenaChange?.scope === current.current ? arenaChange : null;
 
   const counting = lobby.phase === PHASES.COUNTDOWN;
-  const secondsLeft = useCountdown(counting ? lobby.countdown?.msLeft : null);
+  const secondsLeft = useCountdown(counting && !disabled ? lobby.countdown?.msLeft : null);
   const ownSeat = lobby.players.find(player => player.slot === slot);
   const ready = ownSeat?.ready === true;
   const needsSetup = isController(lobby.sport, slot) && !ownSeat?.setup;
@@ -72,7 +71,7 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
   useEffect(() => {
     if (lobby.phase !== PHASES.READY || ready || needsSetup || disabled) return;
     let live = true;
-    request(EVENTS.PLAYER_READY, { ready: true, skipTutorial: true }).then(result => {
+    request(EVENTS.PLAYER_READY, { ready: true, skipTutorial: true, phase: PHASES.READY, gameId: lobby.gameId }).then(result => {
       if (live && !result?.ok) setError(result?.error ?? 'disconnected');
     });
     return () => { live = false; };
@@ -125,7 +124,9 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
     if (sending || disabled || needsSetup) return;
     setSending(true);
     setError(null);
-    const result = await request(EVENTS.PLAYER_READY, { ready: nextReady });
+    const scope = current.current;
+    const result = await request(EVENTS.PLAYER_READY, { ready: nextReady, phase: PHASES.AVATARS, gameId: lobby.gameId });
+    if (current.current !== scope) return;
     setSending(false);
     if (!result?.ok) setError(result?.error ?? 'disconnected');
   }
@@ -137,7 +138,6 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
         <span>{ownSeat.name}</span>
       </div>
     ) : null}
-    {lobby.phase === PHASES.AVATARS ? <SportRulesCard sport={lobby.sport} format={lobby.gameOptions?.settings?.format} expanded /> : null}
     {lobby.phase === PHASES.AVATARS && supportsColorPicker ? (
       <div className="phone-ready__color-picker">
         <label htmlFor="phone-player-color">Choose player color</label>
@@ -153,7 +153,7 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
         <p>Pick both colors before pressing Ready. The TV preview updates as you choose.</p>
       </div>
     ) : null}
-    {counting ? <h2 className="phone-ready__title" role="timer">{secondsLeft > 0 ? `Starting in ${secondsLeft}…` : 'Go!'}</h2> : null}
+    {counting ? <h2 className="phone-ready__title" role="timer">{disabled ? 'Countdown paused' : secondsLeft > 0 ? `Starting in ${secondsLeft}…` : 'Go!'}</h2> : null}
     {lobby.phase === PHASES.AVATARS ? (
       <>
         <p className="phone-ready__count" aria-live="polite">{readyCount}/{count} ready</p>

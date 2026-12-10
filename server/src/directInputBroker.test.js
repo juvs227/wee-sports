@@ -7,6 +7,7 @@ import {RoomStore} from './RoomStore.js';
 import {createGameServer} from './app.js';
 import {EVENTS, PROTOCOL_VERSION as v} from '../../shared/protocol.js';
 import {createControllerCapabilities} from '../../shared/controllerCapabilities.js';
+import {finishPregame, finishPregameOnPhones} from '../tests/pregame.js';
 
 const capabilities = createControllerCapabilities({buttons:true});
 const sdp = 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 00:11\r\n';
@@ -31,10 +32,8 @@ function fixture(t, {sport = 'tennis', count = 2} = {}) {
   const room = store.createRoom(host.id,{v,sport,capabilities});
   const seats = phones.map((phone,index) => store.join(phone.id,{v,code:room.code,name:`P${index}`,capabilities}));
   for (const phone of phones) {store.setSetup(phone.id,{setup:'buttons'});store.setReady(phone.id,{ready:true});}
-  assert.equal(store.startGame(phones[0].id).ok,true); time += 5000;
-  store.finishCountdown(room.code);
-  if (store.lobby(room.code).phase==='vote') for (const phone of phones) store.vote(phone.id,{watch:false});
-  if (store.lobby(room.code).phase==='avatars') for (const phone of phones) store.setReady(phone.id,{ready:true});
+  assert.equal(store.startGame(phones[0].id).ok,true);
+  finishPregame(store, room.code, phones.map(phone => phone.id), ms => {time += ms;});
   assert.equal(store.lobby(room.code).phase,'game');
   const context = () => {const state=store.lobby(room.code);return {gameId:state.gameId,generation:state.inputGeneration,hostEpoch:state.hostEpoch};};
   const register = peer => peer.request('direct:register',context());
@@ -156,9 +155,8 @@ test('peer heartbeats avoid public snapshots and room changes validate only that
   const otherRoom=f.store.createRoom(otherHost.id,{v,sport:'tennis',capabilities});
   f.store.join(otherPhone.id,{v,code:otherRoom.code,name:'Other',capabilities});
   f.store.setSetup(otherPhone.id,{setup:'buttons'});f.store.setReady(otherPhone.id,{ready:true});
-  f.store.startGame(otherPhone.id);f.advance(5000);f.store.finishCountdown(otherRoom.code);
-  if(f.store.lobby(otherRoom.code).phase==='vote')f.store.vote(otherPhone.id,{watch:false});
-  if(f.store.lobby(otherRoom.code).phase==='avatars')f.store.setReady(otherPhone.id,{ready:true});
+  f.store.startGame(otherPhone.id);
+  finishPregame(f.store, otherRoom.code, [otherPhone.id], f.advance);
   const other=f.store.lobby(otherRoom.code), otherScope={gameId:other.gameId,generation:other.inputGeneration,hostEpoch:other.hostEpoch};
   const first=f.open(), scope=f.context();
   otherHost.request('direct:register',otherScope);otherPhone.request('direct:register',otherScope);
@@ -198,9 +196,8 @@ test('real sockets route signaling to the authenticated TV and revoke it immedia
   const room=await send(host,EVENTS.HOST_CREATE,{v,sport:'tennis',capabilities});
   await send(phone,EVENTS.PLAYER_JOIN,{v,code:room.code,name:'Player',capabilities});
   await send(phone,EVENTS.PLAYER_SETUP,{setup:'buttons'});await send(phone,EVENTS.PLAYER_READY,{ready:true});
-  await send(phone,EVENTS.PLAYER_START);time+=5000;store.finishCountdown(room.code);
-  if (store.lobby(room.code).phase==='vote') store.vote(phone.id,{watch:false});
-  await send(phone,EVENTS.PLAYER_READY,{ready:true});
+  await send(phone,EVENTS.PLAYER_START);
+  await finishPregameOnPhones(store, room.code, [phone], ms => {time += ms;});
   const state=store.lobby(room.code), context={gameId:state.gameId,generation:state.inputGeneration,hostEpoch:state.hostEpoch};
   assert.equal((await send(host,'direct:register',context)).ok,true);assert.equal((await send(phone,'direct:register',context)).ok,true);
   const invitation=once(host,'direct:peer'), pair=await send(phone,'direct:open',context);

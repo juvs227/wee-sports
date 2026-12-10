@@ -41,10 +41,10 @@ function mount(initial = {}) {
 
 test.each(['motion', 'buttons'])('accepted %s setup gets ready without an extra tap or starting the match', setup => {
   mount({lobby: lobby({players: [{slot: 0, name: 'Sam', setup, ready: false}]})});
-  expect(h.request).toHaveBeenCalledExactlyOnceWith(EVENTS.PLAYER_READY, {ready: true, skipTutorial: true});
+  expect(h.request).toHaveBeenCalledExactlyOnceWith(EVENTS.PLAYER_READY, {ready: true, skipTutorial: true, phase: PHASES.READY, gameId: null});
 });
 
-test.each([{setup: null}, {ready: true}, {disabled: true}, {phase: PHASES.COUNTDOWN}, {phase: PHASES.GAME}])(
+test.each([{setup: null}, {ready: true}, {disabled: true}, {phase: PHASES.AVATARS}, {phase: PHASES.RULES}, {phase: PHASES.COUNTDOWN}, {phase: PHASES.GAME}])(
   'automatic readiness respects setup and lifecycle: %j', ({setup = 'motion', ready = false, phase = PHASES.READY, disabled = false}) => {
     mount({disabled, lobby: lobby({phase, players: [{slot: 0, setup, ready}]})});
     expect(h.request).not.toHaveBeenCalled();
@@ -78,7 +78,7 @@ test('returning from a match restores readiness and waits for a new explicit Sta
   const playing = lobby({phase: PHASES.GAME, gameId: 'finished', players: [{slot: 0, setup: 'motion', ready: true}]});
   const f = mount({lobby: playing});
   f.render({lobby: lobby()});
-  expect(h.request).toHaveBeenCalledExactlyOnceWith(EVENTS.PLAYER_READY, {ready: true, skipTutorial: true});
+  expect(h.request).toHaveBeenCalledExactlyOnceWith(EVENTS.PLAYER_READY, {ready: true, skipTutorial: true, phase: PHASES.READY, gameId: null});
   f.render({lobby: lobby({players: [{slot: 0, setup: 'motion', ready: true}]})});
   f.button('Start game').props.onClick(); f.render();
   await f.button('Start now').props.onClick();
@@ -92,7 +92,7 @@ test('a stale Start reply cannot put an error on the returned lobby', async () =
   h.request.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
   f.button('Start game').props.onClick(); f.render();
   const first = f.button('Start now').props.onClick();
-  f.render({lobby: {...ready, phase: PHASES.COUNTDOWN, gameId: 'next'}});
+  f.render({lobby: {...ready, phase: PHASES.AVATARS, gameId: 'next'}});
   f.render({lobby: {...ready, canStart: false}});
   finish({ok: false, error: 'timeout'}); await first; f.render();
   expect(f.text()).not.toContain("Couldn't reach");

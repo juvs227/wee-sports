@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { RoomStore } from '@server/src/RoomStore.js';
-import { COUNTDOWN_SECONDS, PROTOCOL_VERSION as v, VOTE_SECONDS } from '@wee/shared/protocol.js';
-import { finishAvatarScene } from './finishAvatarScene.js';
+import { PROTOCOL_VERSION as v } from '@wee/shared/protocol.js';
+import { finishPregame } from './pregame.js';
 
 function fixture() {
   let now = 0;
@@ -11,11 +11,7 @@ function fixture() {
     const phone = store.join(`${prefix}-phone`, { v, code: host.code, name: 'Player' });
     store.setSetup(`${prefix}-phone`, { setup: 'motion' });
     store.setReady(`${prefix}-phone`, { ready: true }); store.startGame(`${prefix}-phone`);
-    now += COUNTDOWN_SECONDS * 1000;
-    store.finishCountdown(host.code);
-    now += VOTE_SECONDS * 1000;
-    store.expireVote(host.code);
-    finishAvatarScene(store, host.code, [`${prefix}-phone`]);
+    finishPregame(store, host.code, [`${prefix}-phone`], ms => { now += ms; });
     const gameId = store.lobby(host.code).gameId;
     return { host, phone, gameId,
       input: id => store.swingTarget(`${prefix}-phone`, { type: 'swing', id, gameId, label: 'Forehand', hand: 'Right' }),

@@ -49,10 +49,10 @@ export function PhoneGameOptions({lobby, slot, disabled}) {
         : 'Game complete';
   const locked =
     disabled || lobby.paused || !playing || !available || !isLeader || busy;
-  // P1 can end the match from the countdown, the tutorial vote and the tutorial too.
+  // P1 can return everyone to the lobby throughout setup and play.
   const active =
     playing ||
-    [PHASES.COUNTDOWN, PHASES.VOTE, PHASES.TUTORIAL].includes(lobby.phase);
+    [PHASES.AVATARS, PHASES.VOTE, PHASES.TUTORIAL, PHASES.RULES, PHASES.COUNTDOWN].includes(lobby.phase);
   const returnLocked =
     disabled || !active || !lobby.gameId || !isLeader || busy;
   const pauseLocked =

@@ -18,6 +18,7 @@ import {
   normalizeCode,
 } from '@wee/shared/protocol.js';
 import {PhoneReady} from '../components/PhoneReady.jsx';
+import {PregameRules} from '../components/PregameRules.jsx';
 import {PhoneTutorial} from '../components/PhoneTutorial.jsx';
 import {PhoneVote} from '../components/PhoneVote.jsx';
 import {useRevealHold} from '../lib/useRevealHold.js';
@@ -314,12 +315,8 @@ export default function JoinStub() {
             slot={seat.slot}
             attempt={tutorialAttempt}
           />
-        ) : phase === PHASES.AVATARS ? (
-          <PhoneReady
-            lobby={lobby}
-            slot={seat.slot}
-            disabled={reconnecting || lobby.paused}
-          />
+        ) : phase === PHASES.RULES ? (
+          <PregameRules key={lobby.gameId} lobby={lobby} slot={seat.slot} />
         ) : (
           <PhoneReady
             lobby={lobby}
@@ -332,7 +329,7 @@ export default function JoinStub() {
           <ReconnectNotice lobby={lobby} reconnecting={reconnecting} compact />
         ) : null}
         {isController(seat.sport, seat.slot) ? (
-          <>
+          <div hidden={[PHASES.RULES, PHASES.COUNTDOWN].includes(phase) && players.some(player => player.slot === seat.slot && player.setup)}>
             <GameFrame
               code={seat.code}
               controller
@@ -364,7 +361,7 @@ export default function JoinStub() {
               )}
               showPause={reconnecting}
             />
-          </>
+          </div>
         ) : null}
         <details className="phone-session__options">
           <summary>

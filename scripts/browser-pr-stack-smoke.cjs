@@ -32,6 +32,24 @@ const profiles = process.env.WEE_SMOKE_PROFILES === '1';
       await phone.getByRole('button', {name: 'Play', exact: true}).click();
       await phone.getByRole('button', {name: 'Start game', exact: true}).click();
       await phone.getByRole('button', {name: 'Start now', exact: true}).click();
+      await tv.getByRole('heading', {name: 'Get ready to play!'}).waitFor();
+      assert.equal(await tv.locator('.game-countdown, .pregame-rules').count(), 0);
+      assert.equal(await phone.locator('.pregame-rules').count(), 0);
+      await phone.getByRole('button', {name: 'Ready', exact: true}).click();
+      await phone.getByRole('button', {name: sport === 'Tennis' ? 'Yes' : 'No', exact: true}).click();
+      if (sport === 'Tennis') {
+        for (let step = 1; step <= 3; step++) {
+          await phone.getByText(`Step ${step} of 3`, {exact: true}).waitFor();
+          await phone.getByRole('button', {name: 'Done', exact: true}).click();
+        }
+      }
+      for (const page of [tv, phone]) {
+        await page.locator('.pregame-rules').waitFor();
+        assert.match(await page.locator('.pregame-rules').innerText(), sport === 'Tennis' ? /two sets/i : /ten frames/i);
+      }
+      assert.equal(await tv.locator('.game-countdown, .game-session').count(), 0);
+      await phone.getByRole('button', {name: 'Ready to play', exact: true}).click();
+      await tv.locator('.game-countdown').waitFor();
       const controller = phone.frameLocator(`iframe[title="${sport} phone controller"]`);
       const game = tv.frameLocator(`iframe[title="${sport} game"]`);
       await game.locator('canvas').waitFor({timeout: 20000});
@@ -57,7 +75,7 @@ const profiles = process.env.WEE_SMOKE_PROFILES === '1';
         await frame.waitForFunction(() => window.__splitSwings.length === 1, null, {timeout: 10000});
         assert.equal(await frame.evaluate(() => window.__splitSwings[0].label), 'Forehand');
       }
-      console.log(`PASS ${sport}: card home, phone home, guest join, automatic touch setup, start, authenticated input${recovery && sport === 'Bowling' ? ', TV checkpoint recovery' : ''}`);
+      console.log(`PASS ${sport}: guest join, avatars, tutorial choice, shared rules, final countdown and authenticated input${recovery && sport === 'Bowling' ? ', TV checkpoint recovery' : ''}`);
       await tvContext.close(); await phoneContext.close();
     }
     for (const path of ['/table-tennis.html', '/table-tennis-controller.html', '/island/homepage.webp']) {

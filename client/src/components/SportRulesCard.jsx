@@ -33,28 +33,41 @@ const bowling = {
   ],
 };
 
-export function SportRulesCard({sport, format, expanded = false}) {
+export function SportRulesCard({sport, format, heading: Heading}) {
   let card;
   if (sport === 'bowling') card = bowling;
   else if (sport === 'tennis') card = format === 'quick' ? quickMatch : fullMatch;
   else return null;
 
+  const title = `${sportName(sport)} rules`;
+  const rules = (
+    <dl>
+      {card.rules.map(([term, rule]) => (
+        <div key={term}>
+          <dt>{term}</dt>
+          <dd>{rule}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+  if (Heading) return (
+    <article className="sport-rules">
+      <header>
+        <Heading>{title}</Heading>
+        <p className="sport-rules__goal">{card.goal}</p>
+      </header>
+      {rules}
+    </article>
+  );
   return (
-    <details className="sport-rules" open={expanded}>
+    <details className="sport-rules">
       <summary>
         <span>
-          <strong>{sportName(sport)} rules</strong>
+          <strong>{title}</strong>
           <span className="sport-rules__goal">{card.goal}</span>
         </span>
       </summary>
-      <dl>
-        {card.rules.map(([term, rule]) => (
-          <div key={term}>
-            <dt>{term}</dt>
-            <dd>{rule}</dd>
-          </div>
-        ))}
-      </dl>
+      {rules}
     </details>
   );
 }

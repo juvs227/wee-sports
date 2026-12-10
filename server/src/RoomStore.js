@@ -42,10 +42,9 @@ function colorField(sport, target) {
 }
 
 const BEFORE_PLAY = new Set([PHASES.LOBBY, PHASES.READY]);
-/** After the countdown and before the game: the vote and the tutorial. */
-const PREGAME = new Set([PHASES.VOTE, PHASES.TUTORIAL, PHASES.AVATARS]);
+const PREGAME = new Set([PHASES.AVATARS, PHASES.VOTE, PHASES.TUTORIAL, PHASES.RULES]);
 /** Phases where a controller without setup pauses everyone. */
-const NEEDS_SETUP = new Set([PHASES.VOTE, PHASES.TUTORIAL, PHASES.GAME]);
+const NEEDS_SETUP = new Set([PHASES.VOTE, PHASES.TUTORIAL, PHASES.RULES, PHASES.GAME]);
 
 export function randomCode(random = Math.random) {
   let code = '';
@@ -168,17 +167,19 @@ export class RoomStore {
     return this.#sessionView(memberId);
   }
 
-  /**
-   * Ready or not ready, during the ready check and the countdown. The leader
-   * starts once everyone is ready; anyone un-readying during the countdown
-   * cancels it. The result says whether the countdown was cancelled.
-   */
+  /** Roster, avatar and rules confirmations are independent readiness checks. */
   setReady(playerId, payload) {
     playerId = this.#sockets.get(playerId);
     const member = this.#members.get(playerId);
     if (member?.role !== 'player') return { ok: false, error: ERRORS.NOT_PLAYER };
     const room = this.#rooms.get(member.code);
-    if (room?.phase !== PHASES.READY && room?.phase !== PHASES.COUNTDOWN && room?.phase !== PHASES.AVATARS) {
+    if (![PHASES.READY, PHASES.AVATARS, PHASES.RULES, PHASES.COUNTDOWN].includes(room?.phase)) {
+      return { ok: false, error: ERRORS.NO_READY_CHECK };
+    }
+    // An earlier Ready tap must never count as reading the rules of this match.
+    const scoped = payload?.phase !== undefined || payload?.gameId !== undefined;
+    if ((scoped || room.phase === PHASES.RULES) &&
+        (payload?.phase !== room.phase || payload?.gameId !== room.gameId)) {
       return { ok: false, error: ERRORS.NO_READY_CHECK };
     }
     if (room.pausedAt !== null) return { ok: false, error: ERRORS.PAUSED };
@@ -189,28 +190,26 @@ export class RoomStore {
     const player = room.players.get(playerId);
     if (ready && isController(room.sport, player.slot) && !player.setup) return { ok: false, error: 'setup-required' };
     player.ready = ready;
-    if (ready) player.skipTutorial = payload.skipTutorial === true;
+    if (ready && room.phase === PHASES.AVATARS) player.skipTutorial = payload.skipTutorial === true;
 
     if (room.phase === PHASES.COUNTDOWN && !ready) {
       // Everyone else stays ready; the leader confirms a fresh start.
       room.phase = PHASES.READY;
+      room.vote = null;
       room.deadline = null;
       room.gameId = null;
       room.inputGeneration++;
       return { ok: true, code: room.code, countdownCancelled: true };
     }
-    if (room.phase === PHASES.AVATARS && [...room.players.values()].every((seat) => seat.ready)) {
+    if (!ready || ![PHASES.AVATARS, PHASES.RULES].includes(room.phase) ||
+        ![...room.players.values()].every(seat => seat.ready)) return { ok: true, code: room.code };
+    if (room.phase === PHASES.AVATARS) {
       this.#clearReady(room);
-      // Phones that skipped the vote at setup can vote once everyone confirms a color.
-      if (!room.vote && hasTutorial(room.sport) && [...room.players.values()].some((seat) => !seat.skipTutorial)) {
-        this.#openVote(room, PHASES.GAME);
-        return { ok: true, code: room.code };
-      }
-      room.phase = PHASES.GAME;
-      room.deadline = null;
-      return { ok: true, code: room.code, gameStarted: true };
+      if (hasTutorial(room.sport) && [...room.players.values()].some(seat => !seat.skipTutorial)) this.#openVote(room);
+      else room.phase = PHASES.RULES;
+      return { ok: true, code: room.code };
     }
-    return { ok: true, code: room.code };
+    return this.#startCountdown(room);
   }
 
   setPlayerColor(socketId, payload) {
@@ -262,11 +261,22 @@ export class RoomStore {
     const member = this.#members.get(this.#sockets.get(socketId));
     const room = member && this.#rooms.get(member.code);
     if (member?.role !== 'player' || room?.players.get(member.id)?.slot !== this.#leaderSlot(room)) return {ok: false, error: 'not-game-leader'};
-    if (room.phase === PHASES.COUNTDOWN) return {ok: true, code: room.code};
+    if (PREGAME.has(room.phase) || room.phase === PHASES.COUNTDOWN) return {ok: true, code: room.code};
     if (room.phase !== PHASES.READY) return {ok: false, error: ERRORS.NO_READY_CHECK};
     if (room.pausedAt !== null) return {ok: false, error: ERRORS.PAUSED};
     if (!this.#canStart(room)) return {ok: false, error: 'players-not-ready'};
-    return this.#startWhenReady(room);
+    room.gameId = randomUUID();
+    room.profileBindings = new Map([...room.players.keys()].map(id => [id, this.#members.get(id)?.profileId ?? null]));
+    room.inputGeneration++;
+    room.streams.clear();
+    if (room.recoverySource?.payload) {
+      const payload = room.recoverySource.payload;
+      room.checkpoint = {payload, encoded:JSON.stringify(payload), revision:1, saved:false};
+      return this.#startCountdown(room);
+    }
+    this.#clearReady(room);
+    room.phase = PHASES.AVATARS;
+    return {ok: true, code: room.code};
   }
 
   #leaderSlot(room) {
@@ -278,17 +288,8 @@ export class RoomStore {
       [...room.players.values()].every(player => player.ready && (!isController(room.sport, player.slot) || player.setup));
   }
 
-  #startWhenReady(room) {
-    if (!this.#canStart(room)) return {ok: true, code: room.code};
+  #startCountdown(room) {
     room.phase = PHASES.COUNTDOWN;
-    room.gameId = randomUUID();
-    room.profileBindings = new Map([...room.players.keys()].map(id => [id, this.#members.get(id)?.profileId ?? null]));
-    room.inputGeneration++;
-    room.streams.clear();
-    if (room.recoverySource?.payload) {
-      const payload = room.recoverySource.payload;
-      room.checkpoint = {payload, encoded:JSON.stringify(payload), revision:1, saved:false};
-    }
     room.deadline = this.#now() + COUNTDOWN_MS;
     return { ok: true, code: room.code, countdownStarted: true, msLeft: COUNTDOWN_MS };
   }
@@ -328,7 +329,7 @@ export class RoomStore {
 
   /**
    * A learner did the move for a tutorial step. Once every learner has done
-   * it, the next step starts, and after the last step the game does. The
+   * it, the next step starts, and the last step opens the rules. The
    * result says whether the step advanced.
    *
    * A step that has already ended (a phone a beat behind) and a repeat are
@@ -587,8 +588,7 @@ export class RoomStore {
       return { ok: false, error: 'not-game-leader' };
     }
     // A delayed request from an older game must not cancel its replacement.
-    if (![PHASES.COUNTDOWN, PHASES.VOTE, PHASES.TUTORIAL, PHASES.GAME].includes(room.phase) ||
-        typeof payload?.gameId !== 'string' || payload.gameId !== room.gameId) {
+    if (BEFORE_PLAY.has(room.phase) || typeof payload?.gameId !== 'string' || payload.gameId !== room.gameId) {
       return { ok: false, error: 'not-playing' };
     }
     room.deadline = null;
@@ -625,8 +625,7 @@ export class RoomStore {
     room.gameId = saved.gameId; room.matchRound = saved.matchRound;
     room.profileBindings = new Map(saved.profileBindings); room.checkpoint = saved.checkpoint;
     room.inputGeneration++; room.streams.clear(); room.hostEpoch++;
-    room.phase = PHASES.COUNTDOWN; room.deadline = this.#now() + COUNTDOWN_MS;
-    return {ok:true,code:room.code};
+    return this.#startCountdown(room);
   }
 
   /** Shared pause never bypasses reconnect or controller setup requirements. */
@@ -663,7 +662,7 @@ export class RoomStore {
     if (![null, 'motion', 'buttons'].includes(payload?.setup)) return { ok: false, error: 'bad-setup' };
     if (player.setup !== payload.setup) {
       player.setup = payload.setup;
-      if (room.phase === PHASES.READY) {
+      if (room.phase === PHASES.READY || room.phase === PHASES.AVATARS) {
         player.ready = false;
       } else if (BEFORE_PLAY.has(room.phase) || room.phase === PHASES.COUNTDOWN) {
         room.deadline = null;
@@ -838,29 +837,16 @@ export class RoomStore {
     }
   }
 
-  /**
-   * Opens the tutorial vote after the countdown, or the avatar selection when
-   * no tutorial is needed. Returns null for a stale or early tick.
-   */
+  /** The final countdown is the only transition into live play. */
   finishCountdown(code) {
     const room = this.#rooms.get(code);
     if (room?.phase !== PHASES.COUNTDOWN || room.pausedAt !== null || this.#now() < room.deadline) return null;
     this.#clearReady(room);
-    if (room.savedMatch) {
-      room.savedMatch = null;
-      room.phase = PHASES.GAME;
-      room.deadline = null;
-      return { code };
-    }
-    // The checkpoint now belongs to this match, including when the tutorial vote follows.
+    room.savedMatch = null;
     if (room.recoverySource) room.recoverySource.payload = null;
-    if (!hasTutorial(room.sport) || [...room.players.values()].every(player => player.skipTutorial)) {
-      room.phase = PHASES.AVATARS;
-      room.deadline = null;
-      return { code };
-    }
-    this.#openVote(room, PHASES.AVATARS);
-    return { code, msLeft: VOTE_MS };
+    room.phase = PHASES.GAME;
+    room.deadline = null;
+    return { code };
   }
 
   /** What the TV and phones render. Null when the room doesn't exist. */
@@ -1097,10 +1083,10 @@ export class RoomStore {
     room.phase = room.players.size >= READY_AT_PLAYERS ? PHASES.READY : PHASES.LOBBY;
   }
 
-  #openVote(room, nextPhase) {
+  #openVote(room) {
     room.phase = PHASES.VOTE;
     room.deadline = this.#now() + VOTE_MS;
-    room.vote = { picks: new Map(), nextPhase };
+    room.vote = { picks: new Map() };
   }
 
   /** Any Yes means the tutorial. Picks are frozen by slot for the reveal. */
@@ -1116,7 +1102,7 @@ export class RoomStore {
     room.vote.picks = frozen;
     room.deadline = null;
     if (learners.size === 0) {
-      room.phase = room.vote.nextPhase;
+      room.phase = PHASES.RULES;
       return;
     }
     room.phase = PHASES.TUTORIAL;
@@ -1124,7 +1110,7 @@ export class RoomStore {
   }
 
   /**
-   * Starts the next step once every learner has done this one, and the game
+   * Starts the next step once every learner has done this one, and the rules
    * after the last step or once no learners are left. Returns whether
    * anything moved.
    */
@@ -1135,7 +1121,7 @@ export class RoomStore {
     tutorial.step += 1;
     tutorial.done.clear();
     if (tutorial.learners.size === 0 || tutorial.step >= TUTORIAL_MOVES[room.sport].length) {
-      room.phase = room.vote.nextPhase;
+      room.phase = PHASES.RULES;
       room.deadline = null;
       room.tutorial = null;
     }

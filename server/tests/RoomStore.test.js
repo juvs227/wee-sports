@@ -15,7 +15,7 @@ import {
   playerCapacity,
 } from '@wee/shared/protocol.js';
 import { RoomStore } from '@server/src/RoomStore.js';
-import { finishAvatarScene } from './finishAvatarScene.js';
+import { finishPregame, readyForCountdown } from './pregame.js';
 
 const v = PROTOCOL_VERSION;
 
@@ -62,8 +62,8 @@ test('players take the lowest seat and every join returns the lobby', () => {
 });
 
 test('tennis player and racket colors start alike and change independently', () => {
-  const { store, code } = openTutorial([false, true]);
-  for (const step of MOVES) store.tutorialMove('p1', { step: MOVES.indexOf(step) });
+  const { store, code } = startReadyCheck('tennis');
+  everyoneReady(store);
   assert.deepEqual(store.setPlayerColor('p1', { target: 'player', color: '#12AB34' }), { ok: true, code });
   assert.equal(store.lobby(code).players.find((player) => player.slot === 1).racketColor, '#ef4444');
   assert.deepEqual(store.setPlayerColor('p1', { target: 'racket', color: '#abcdef' }), { ok: true, code });
@@ -156,13 +156,8 @@ test('leaving frees the seat for the next player', () => {
 });
 
 test('bowling players can independently change player and ball colors', () => {
-  const { store, code, clock } = startReadyCheck('bowling');
+  const { store, code } = startReadyCheck('bowling');
   everyoneReady(store);
-  clock.t += COUNTDOWN_MS;
-  store.finishCountdown(code);
-  for (let i = 0; i < playerCapacity('bowling'); i += 1) {
-    store.vote(`p${i}`, { watch: false });
-  }
   assert.equal(store.lobby(code).phase, PHASES.AVATARS);
   assert.deepEqual(store.setPlayerColor('p0', { target: 'player', color: '#123456' }), { ok: true, code });
   assert.deepEqual(store.setPlayerColor('p0', { target: 'ball', color: '#654321' }), { ok: true, code });
@@ -218,11 +213,9 @@ for (const sport of ['tennis', 'bowling']) {
   test.each(['yes', 'no', 'timeout'])(`${sport} offers the tutorial after avatar choice (%s)`, choice => {
     const { store, code, clock } = startReadyCheck(sport);
     const phones = store.lobby(code).players.map(({ slot }) => `p${slot}`);
-    // PhoneReady skips the countdown vote, then sends plain Ready on the avatar screen.
     for (const phone of phones) store.setReady(phone, { ready: true, skipTutorial: true });
     store.startGame('p0');
-    clock.t += COUNTDOWN_MS;
-    store.finishCountdown(code);
+    assert.equal(store.lobby(code).countdown, null);
     assert.equal(store.lobby(code).phase, PHASES.AVATARS);
     assert.equal(store.setPlayerColor('p0', { target: 'player', color: '#12ab34' }).ok, true);
     for (const phone of phones.slice(1)) store.setReady(phone, { ready: true });
@@ -242,6 +235,19 @@ for (const sport of ['tennis', 'bowling']) {
       assert.equal(store.lobby(code).phase, PHASES.TUTORIAL);
       for (const step of TUTORIAL_MOVES[sport].keys()) store.tutorialMove('p0', { step });
     }
+    const rules = store.lobby(code);
+    assert.equal(rules.phase, PHASES.RULES);
+    assert.ok(rules.players.every(player => !player.ready));
+    const ack = {ready: true, gameId: rules.gameId, phase: PHASES.RULES};
+    for (const phone of phones.slice(1)) assert.equal(store.setReady(phone, ack).ok, true);
+    clock.t += 30_000;
+    assert.equal(store.finishCountdown(code), null);
+    assert.equal(store.lobby(code).phase, PHASES.RULES);
+    assert.equal(store.lobby(code).countdown, null);
+    assert.equal(store.setReady('p0', ack).countdownStarted, true);
+    assert.equal(store.lobby(code).countdown.msLeft, COUNTDOWN_MS);
+    clock.t += COUNTDOWN_MS;
+    store.finishCountdown(code);
     const game = store.lobby(code);
     assert.equal(game.phase, PHASES.GAME);
     assert.equal(game.players[0].color, '#12ab34');
@@ -342,7 +348,7 @@ test('the host leaving during the ready check still closes the room', () => {
   assert.deepEqual(store.setReady('p1', { ready: true }), { ok: false, error: ERRORS.NOT_PLAYER });
 });
 
-// The leader confirms the countdown ---------------------------------------------
+// Avatar selection, rules and final countdown ------------------------------------
 
 test('a full room waits for the leader to confirm its start', () => {
   const { store, code } = startReadyCheck();
@@ -352,18 +358,24 @@ test('a full room waits for the leader to confirm its start', () => {
   assert.equal(store.lobby(code).phase, PHASES.READY);
   assert.equal(store.lobby(code).canStart, true);
   assert.equal(store.startGame('p1').error, 'not-game-leader');
-  assert.deepEqual(store.startGame('p0'), { ok: true, code, countdownStarted: true, msLeft: COUNTDOWN_MS });
+  assert.deepEqual(store.startGame('p0'), { ok: true, code });
   const lobby = store.lobby(code);
-  assert.equal(lobby.phase, PHASES.COUNTDOWN);
-  assert.deepEqual(lobby.countdown, { msLeft: COUNTDOWN_MS });
+  assert.equal(lobby.phase, PHASES.AVATARS);
+  assert.equal(lobby.countdown, null);
   assert.equal(typeof lobby.gameId, 'string');
-  // Everyone stays ready while the countdown runs, so anyone can still back out.
-  assert.deepEqual(readyFlags(store, code), Array(MAX_PLAYERS).fill(true));
+  assert.deepEqual(readyFlags(store, code), Array(MAX_PLAYERS).fill(false));
 });
 
+function openCountdown() {
+  const fixture = startReadyCheck();
+  everyoneReady(fixture.store);
+  const phones = fixture.store.lobby(fixture.code).players.map(player => `p${player.slot}`);
+  readyForCountdown(fixture.store, fixture.code, phones);
+  return fixture;
+}
+
 test('msLeft counts down with the clock and never goes negative', () => {
-  const { store, code, clock } = startReadyCheck();
-  everyoneReady(store);
+  const { store, code, clock } = openCountdown();
   clock.t += 2000;
   assert.deepEqual(store.lobby(code).countdown, { msLeft: COUNTDOWN_MS - 2000 });
   clock.t += COUNTDOWN_MS;
@@ -371,8 +383,7 @@ test('msLeft counts down with the clock and never goes negative', () => {
 });
 
 test('un-readying during the countdown cancels it, and everyone else stays ready', () => {
-  const { store, code, clock } = startReadyCheck();
-  everyoneReady(store);
+  const { store, code, clock } = openCountdown();
   assert.deepEqual(store.setReady('p2', { ready: false }), { ok: true, code, countdownCancelled: true });
   const lobby = store.lobby(code);
   assert.equal(lobby.phase, PHASES.READY);
@@ -384,21 +395,19 @@ test('un-readying during the countdown cancels it, and everyone else stays ready
   assert.equal(store.finishCountdown(code), null);
   // Readiness alone never repeats a cancelled confirmation.
   assert.equal(store.setReady('p2', { ready: true }).countdownStarted, undefined);
-  assert.equal(store.startGame('p0').countdownStarted, true);
+  assert.equal(store.startGame('p0').ok, true);
 });
 
-test('a bowling countdown opens the tutorial vote, and not a moment early', () => {
-  const { store, code, clock } = startReadyCheck();
-  everyoneReady(store);
+test('the final bowling countdown opens gameplay exactly once at its deadline', () => {
+  const { store, code, clock } = openCountdown();
   clock.t += COUNTDOWN_MS - 1;
   assert.equal(store.finishCountdown(code), null);
   assert.equal(store.lobby(code).phase, PHASES.COUNTDOWN);
   clock.t += 1;
-  assert.deepEqual(store.finishCountdown(code), { code, msLeft: VOTE_MS });
+  assert.deepEqual(store.finishCountdown(code), { code });
   const lobby = store.lobby(code);
-  assert.equal(lobby.phase, PHASES.VOTE);
+  assert.equal(lobby.phase, PHASES.GAME);
   assert.equal(lobby.countdown, null);
-  assert.deepEqual(lobby.vote, { msLeft: VOTE_MS, voted: [] });
   assert.deepEqual(readyFlags(store, code), Array(MAX_PLAYERS).fill(false));
   // A second, stale tick changes nothing.
   assert.equal(store.finishCountdown(code), null);
@@ -406,10 +415,7 @@ test('a bowling countdown opens the tutorial vote, and not a moment early', () =
 });
 
 test('a bowling Yes teaches aim, a straight roll, and both curves before the game', () => {
-  const { store, code, clock } = startReadyCheck();
-  everyoneReady(store);
-  clock.t += COUNTDOWN_MS;
-  store.finishCountdown(code);
+  const { store, code } = openVote('bowling');
   store.vote('p0', { watch: true });
   for (let i = 1; i < MAX_PLAYERS; i++) store.vote(`p${i}`, { watch: false });
   assert.deepEqual(store.lobby(code).tutorial, {
@@ -422,34 +428,11 @@ test('a bowling Yes teaches aim, a straight roll, and both curves before the gam
     assert.equal(store.lobby(code).phase, PHASES.TUTORIAL);
     assert.equal(store.tutorialMove('p0', { step }).ok, true);
   }
-  finishAvatarScene(store, code, Array.from({length: MAX_PLAYERS}, (_, i) => `p${i}`));
-  assert.equal(store.lobby(code).phase, PHASES.GAME);
+  assert.equal(store.lobby(code).phase, PHASES.RULES);
 });
 
 test('a player leaving during the countdown cancels it and clears the ready flags', () => {
-  const { store, code, clock } = startReadyCheck();
-  everyoneReady(store);
-  clock.t += COUNTDOWN_MS;
-  store.finishCountdown(code);
-  store.vote('p0', { watch: true });
-  for (let i = 1; i < MAX_PLAYERS; i++) store.vote(`p${i}`, { watch: false });
-  assert.deepEqual(store.lobby(code).tutorial, {
-    step: 0,
-    moves: ['aim', 'straight', 'curveRight', 'curveLeft'],
-    learners: [0],
-    done: [],
-  });
-  for (let step = 0; step < TUTORIAL_MOVES.bowling.length; step++) {
-    assert.equal(store.lobby(code).phase, PHASES.TUTORIAL);
-    assert.equal(store.tutorialMove('p0', { step }).ok, true);
-  }
-  finishAvatarScene(store, code, Array.from({length: MAX_PLAYERS}, (_, i) => `p${i}`));
-  assert.equal(store.lobby(code).phase, PHASES.GAME);
-});
-
-test('a player leaving during the countdown cancels it and clears the ready flags', () => {
-  const { store, code, clock } = startReadyCheck();
-  everyoneReady(store);
+  const { store, code, clock } = openCountdown();
   assert.deepEqual(store.remove('p1'), { code, closed: false, countdownCancelled: true });
   const lobby = store.lobby(code);
   assert.equal(lobby.phase, PHASES.READY);
@@ -467,13 +450,13 @@ test('nobody can join during the countdown', () => {
   store.setSetup('p0', { setup: 'buttons' });
   store.setReady('p0', { ready: true });
   store.startGame('p0');
+  readyForCountdown(store, code, ['p0']);
   assert.equal(store.lobby(code).phase, PHASES.COUNTDOWN);
   assert.deepEqual(store.join('late', { v, code, name: 'Late' }), { ok: false, error: ERRORS.IN_PROGRESS });
 });
 
 test('the host leaving during the countdown closes the room', () => {
-  const { store, code, clock } = startReadyCheck();
-  everyoneReady(store);
+  const { store, code, clock } = openCountdown();
   const result = store.remove('tv');
   assert.equal(result.closed, true);
   assert.equal(result.playerIds.length, MAX_PLAYERS);
@@ -484,21 +467,20 @@ test('the host leaving during the countdown closes the room', () => {
 
 // Tutorial vote (tennis) -----------------------------------------------------
 
-/** Two tennis players, p0 and p1, through the countdown and into the vote. */
-function openVote() {
-  const fixture = startReadyCheck('tennis');
-  everyoneReady(fixture.store);
-  fixture.clock.t += COUNTDOWN_MS;
-  assert.deepEqual(fixture.store.finishCountdown(fixture.code), { code: fixture.code, msLeft: VOTE_MS });
+function openVote(sport = 'tennis') {
+  const fixture = startReadyCheck(sport);
+  const {store, code} = fixture;
+  everyoneReady(store);
+  for (const {slot} of store.lobby(code).players) store.setReady(`p${slot}`, {ready: true});
+  assert.equal(store.lobby(code).phase, PHASES.VOTE);
   return fixture;
 }
 
-test('a tennis countdown opens the vote, keeping the same game id', () => {
-  const { store, code, clock } = startReadyCheck('tennis');
+test('confirming avatars opens the tennis vote with the same game ID', () => {
+  const { store, code } = startReadyCheck('tennis');
   everyoneReady(store);
   const { gameId } = store.lobby(code);
-  clock.t += COUNTDOWN_MS;
-  assert.deepEqual(store.finishCountdown(code), { code, msLeft: VOTE_MS });
+  for (const id of ['p0', 'p1']) store.setReady(id, {ready: true});
   const lobby = store.lobby(code);
   assert.equal(lobby.phase, PHASES.VOTE);
   assert.equal(lobby.gameId, gameId);
@@ -531,18 +513,35 @@ test('one Yes means the tutorial, and the resolved vote reveals every pick', () 
   assert.deepEqual(lobby.tutorial, { step: 0, moves: TUTORIAL_MOVES.tennis, learners: [1], done: [] });
 });
 
-test('all No skips the tutorial and shows avatars', () => {
+test('all No skips the tutorial and shows the rules', () => {
   const { store, code } = openVote();
   store.vote('p0', { watch: false });
   store.vote('p1', { watch: false });
-  assert.equal(store.lobby(code).phase, PHASES.AVATARS);
+  assert.equal(store.lobby(code).phase, PHASES.RULES);
   assert.equal(store.lobby(code).tutorial, null);
-  store.setReady('p0', { ready: true });
-  assert.deepEqual(store.setReady('p1', { ready: true }), { ok: true, code, gameStarted: true });
-  assert.equal(store.lobby(code).phase, PHASES.GAME);
+  assert.equal(store.lobby(code).countdown, null);
 });
 
-test('on timeout, non-voters count as No and show avatars', () => {
+test('only current rules confirmations count and retries cannot restart the final countdown', () => {
+  const {store, code, clock} = openVote();
+  for (const id of ['p0', 'p1']) store.vote(id, {watch: false});
+  const {phase, gameId} = store.lobby(code);
+  const ack = {ready: true, phase, gameId};
+  assert.equal(phase, PHASES.RULES);
+  for (const stale of [{ready: true}, {...ack, phase: PHASES.AVATARS}, {...ack, gameId: 'old-game'}]) {
+    assert.deepEqual(store.setReady('p0', stale), {ok: false, error: ERRORS.NO_READY_CHECK});
+  }
+  assert.deepEqual(readyFlags(store, code), [false, false]);
+  assert.deepEqual(store.setReady('p0', ack), {ok: true, code});
+  assert.deepEqual(store.setReady('p0', ack), {ok: true, code});
+  assert.deepEqual(readyFlags(store, code), [true, false]);
+  assert.deepEqual(store.setReady('p1', ack), {ok: true, code, countdownStarted: true, msLeft: COUNTDOWN_MS});
+  clock.t += 1000;
+  assert.deepEqual(store.setReady('p1', ack), {ok: false, error: ERRORS.NO_READY_CHECK});
+  assert.equal(store.lobby(code).countdown.msLeft, COUNTDOWN_MS - 1000);
+});
+
+test('on timeout, non-voters count as No and the rules appear', () => {
   const { store, code, clock } = openVote();
   store.vote('p0', { watch: false });
   clock.t += VOTE_MS - 1;
@@ -550,11 +549,9 @@ test('on timeout, non-voters count as No and show avatars', () => {
   clock.t += 1;
   assert.deepEqual(store.expireVote(code), { code });
   const lobby = store.lobby(code);
-  assert.equal(lobby.phase, PHASES.AVATARS);
+  assert.equal(lobby.phase, PHASES.RULES);
   assert.deepEqual(lobby.vote.picks, [{ slot: 0, pick: PICKS.NO }, { slot: 1, pick: PICKS.NONE }]);
-  store.setReady('p0', { ready: true });
-  assert.deepEqual(store.setReady('p1', { ready: true }), { ok: true, code, gameStarted: true });
-  assert.equal(store.lobby(code).phase, PHASES.GAME);
+  assert.equal(lobby.countdown, null);
   // A stale tick after the vote resolved is harmless.
   assert.equal(store.expireVote(code), null);
 });
@@ -615,8 +612,7 @@ test('nobody can join during the vote', () => {
   store.join('solo', { v, code, name: 'Solo' });
   store.setSetup('solo', { setup: 'buttons' });
   store.setReady('solo', { ready: true }); store.startGame('solo');
-  clock.t += COUNTDOWN_MS;
-  store.finishCountdown(code);
+  store.setReady('solo', {ready: true});
   assert.equal(store.lobby(code).phase, PHASES.VOTE);
   assert.deepEqual(store.join('late', { v, code, name: 'Late' }), { ok: false, error: ERRORS.IN_PROGRESS });
 });
@@ -640,19 +636,16 @@ test('a step waits for every learner, then the next one starts', () => {
   assert.deepEqual(store.lobby(code).tutorial, { step: 1, moves: MOVES, learners: [0, 1], done: [] });
 });
 
-test('after the last step the game starts', () => {
+test('finishing the tutorial opens the rules before the countdown', () => {
   const { store, code } = openTutorial([false, true]);
   for (let step = 0; step < MOVES.length; step += 1) {
     assert.equal(store.lobby(code).phase, PHASES.TUTORIAL);
     assert.equal(store.tutorialMove('p1', { step }).advanced, true);
   }
-  assert.equal(store.lobby(code).phase, PHASES.AVATARS);
-  store.setReady('p0', { ready: true });
-  assert.deepEqual(store.setReady('p1', { ready: true }), { ok: true, code, gameStarted: true });
   const lobby = store.lobby(code);
-  assert.equal(lobby.phase, PHASES.GAME);
+  assert.equal(lobby.phase, PHASES.RULES);
+  assert.equal(lobby.countdown, null);
   assert.equal(lobby.tutorial, null);
-  // The game the tutorial leads into is the one the countdown started.
   assert.equal(typeof lobby.gameId, 'string');
 });
 
@@ -689,25 +682,44 @@ test('a player leaving during the tutorial ends the match back to the lobby', ()
   assert.equal(store.join('replacement', { v, code, name: 'Replacement' }).slot, 1);
 });
 
-test('the TV or P1 can return to the lobby from the vote or the tutorial', () => {
-  for (const open of [openVote, openTutorial]) {
-    const { store, code } = open();
-    const { gameId } = store.lobby(code);
-    assert.deepEqual(store.returnToLobby('tv', { gameId }), { ok: true, code });
+test.each(['host', 'player'])('%s can return from any pregame screen and clear its confirmations', role => {
+  for (const phase of [PHASES.AVATARS, PHASES.VOTE, PHASES.TUTORIAL, PHASES.RULES, PHASES.COUNTDOWN]) {
+    const {store, code} = startReadyCheck('tennis');
+    everyoneReady(store);
+    const {gameId} = store.lobby(code);
+    const remainingSteps = [
+      () => { for (const id of ['p0', 'p1']) store.setReady(id, {ready: true}); },
+      () => { for (const id of ['p0', 'p1']) store.vote(id, {watch: id === 'p0'}); },
+      () => { for (const step of MOVES.keys()) store.tutorialMove('p0', {step}); },
+      () => { for (const id of ['p0', 'p1']) store.setReady(id, {phase: PHASES.RULES, gameId, ready: true}); },
+    ];
+    for (const advance of remainingSteps) {
+      if (store.lobby(code).phase === phase) break;
+      advance();
+    }
+    assert.equal(store.lobby(code).phase, phase);
+    assert.deepEqual(store.returnToLobby(role === 'host' ? 'tv' : 'p0', {gameId}, role), {ok: true, code});
     const lobby = store.lobby(code);
     assert.equal(lobby.phase, PHASES.READY);
+    assert.deepEqual(readyFlags(store, code), [false, false]);
+    assert.equal(lobby.countdown, null);
     assert.equal(lobby.vote, null);
     assert.equal(lobby.tutorial, null);
   }
 });
 
-test('game input waits until the tutorial is over', () => {
-  const { store, code } = openTutorial([true, false]);
+test('game input remains blocked through tutorial, rules and the final countdown', () => {
+  const { store, code, clock } = openTutorial([true, false]);
   const stroke = { type: 'swing', id: 'one', gameId: store.lobby(code).gameId, label: 'Forehand', hand: 'Right', netNormal: [0, 0, 1], swingNormal: [1, 0, 0] };
   assert.equal(store.swingTarget('p0', stroke).error, 'not-playing');
   for (let step = 0; step < MOVES.length; step += 1) store.tutorialMove('p0', { step });
-  store.setReady('p0', { ready: true });
-  store.setReady('p1', { ready: true });
+  assert.equal(store.lobby(code).phase, PHASES.RULES);
+  assert.equal(store.swingTarget('p0', stroke).error, 'not-playing');
+  for (const id of ['p0', 'p1']) store.setReady(id, {ready: true, phase: PHASES.RULES, gameId: stroke.gameId});
+  assert.equal(store.lobby(code).phase, PHASES.COUNTDOWN);
+  assert.equal(store.swingTarget('p0', stroke).error, 'not-playing');
+  clock.t += COUNTDOWN_MS;
+  store.finishCountdown(code);
   const result = store.swingTarget('p0', stroke);
   assert.equal(result.ok, true);
   assert.deepEqual(result.event.netNormal, stroke.netNormal);
@@ -727,22 +739,14 @@ test('an active tennis game rejects mid-game joining', () => {
   const { store, code, clock } = startReadyCheck('tennis');
   store.remove('p1');
   everyoneReady(store);
-  clock.t += COUNTDOWN_MS;
-  store.finishCountdown(code);
-  clock.t += VOTE_MS;
-  store.expireVote(code);
-  store.setReady('p0', { ready: true });
+  finishPregame(store, code, ['p0'], ms => { clock.t += ms; });
   assert.equal(store.lobby(code).phase, PHASES.GAME);
   assert.deepEqual(store.join('late', { v, code, name: 'Late' }), { ok: false, error: ERRORS.IN_PROGRESS });
 });
 
 test('the tennis leader leaving promotes the remaining controller in the lobby', () => {
-  const { store, code, clock } = startReadyCheck('tennis');
+  const { store, code } = startReadyCheck('tennis');
   everyoneReady(store);
-  clock.t += COUNTDOWN_MS;
-  store.finishCountdown(code);
-  clock.t += VOTE_MS;
-  store.expireVote(code);
   assert.deepEqual(store.remove('p0'), { code, closed: false });
   assert.equal(store.lobby(code).phase, PHASES.READY);
   assert.equal(store.join('replacement', { v, code, name: 'Replacement' }).slot, 1);
@@ -755,12 +759,9 @@ test('one phone can ready, start tennis, and reconnect without extra players', (
   assert.equal(seat.phase, PHASES.READY);
   store.setSetup('solo', { setup: 'buttons' });
   assert.equal(store.setReady('solo', { ready: true }).countdownStarted, undefined);
-  assert.equal(store.startGame('solo').countdownStarted, true);
+  assert.equal(store.startGame('solo').ok, true);
   assert.equal(store.join('late', { v, code, name: 'Late' }).error, ERRORS.IN_PROGRESS);
-  clock.t += COUNTDOWN_MS;
-  store.finishCountdown(code);
-  assert.equal(store.vote('solo', { watch: false }).resolved, true);
-  store.setReady('solo', { ready: true });
+  finishPregame(store, code, ['solo'], ms => { clock.t += ms; });
   store.disconnect('solo');
   assert.equal(store.lobby(code).paused, true);
   assert.equal(store.resume('back', { v, code, role: 'player', token: seat.token }).phase, PHASES.GAME);
@@ -778,7 +779,7 @@ test('joining during the ready check reopens readiness before the countdown', ()
   assert.equal(store.setReady('solo', { ready: true }).countdownStarted, undefined);
   store.setSetup('friend', { setup: 'buttons' });
   assert.equal(store.setReady('friend', { ready: true }).countdownStarted, undefined);
-  assert.equal(store.startGame('solo').countdownStarted, true);
+  assert.equal(store.startGame('solo').ok, true);
 });
 
 test('setup gates readiness, cancels a countdown, and pauses a running match until restored', () => {
@@ -791,15 +792,14 @@ test('setup gates readiness, cancels a countdown, and pauses a running match unt
   assert.equal(store.setSetup('p0', { setup: 'fake' }).error, 'bad-setup');
   store.setSetup('p0', { setup: 'motion' }); store.setSetup('p1', { setup: 'buttons' });
   store.setReady('p0', { ready: true }); store.setReady('p1', { ready: true }); store.startGame('p0');
+  readyForCountdown(store, code, ['p0', 'p1']);
   assert.equal(store.lobby(code).phase, PHASES.COUNTDOWN);
   store.setSetup('p1', { setup: null });
   assert.equal(store.lobby(code).phase, PHASES.READY);
   assert.equal(store.lobby(code).countdown, null);
   store.setSetup('p1', { setup: 'motion' });
   store.setReady('p0', { ready: true }); store.setReady('p1', { ready: true }); store.startGame('p0');
-  now += 5000; store.finishCountdown(code);
-  now += VOTE_MS; store.expireVote(code);
-  store.setReady('p0', { ready: true }); store.setReady('p1', { ready: true });
+  finishPregame(store, code, ['p0', 'p1'], ms => { now += ms; });
   store.setSetup('p1', { setup: null });
   assert.equal(store.lobby(code).paused, true);
   assert.deepEqual(store.lobby(code).setupPending, ['Red']);

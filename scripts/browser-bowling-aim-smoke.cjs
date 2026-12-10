@@ -50,6 +50,7 @@ const base = process.env.WEE_SMOKE_URL || 'http://127.0.0.1:5205';
     await phone.getByRole('button', {name: 'Start now', exact: true}).click();
     await phone.getByRole('button', {name: 'Ready', exact: true}).click();
     await phone.getByRole('button', {name: 'No', exact: true}).click();
+    await phone.getByRole('button', {name: 'Ready to play', exact: true}).click();
     const gameElement = tv.locator('iframe[title="Bowling game"]');
     await gameElement.waitFor();
     const game = await (await gameElement.elementHandle()).contentFrame();
