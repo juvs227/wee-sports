@@ -102,6 +102,7 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
         <span>{ownSeat.name}</span>
       </div>
     ) : null}
+    {lobby.phase === PHASES.AVATARS ? <SportRulesCard sport={lobby.sport} format={lobby.gameOptions?.settings?.format} expanded /> : null}
     {lobby.phase === PHASES.AVATARS && supportsColorPicker ? (
       <div className="phone-ready__color-picker">
         <label htmlFor="phone-player-color">Choose player color</label>
@@ -135,7 +136,6 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
         disabled={disabled || sending || !lobby.canStart} onClick={() => setConfirmation(confirmationKey)}>{sending ? 'Starting…' : 'Start game'}</button> : null}
     </> : null}
     {needsSetup && lobby.phase === PHASES.AVATARS ? <p className="stub__muted">Finish controller setup below to unlock Ready.</p> : null}
-    {lobby.phase === PHASES.READY ? <SportRulesCard sport={lobby.sport} format={lobby.gameOptions?.settings?.format} /> : null}
     {error ? <><p className="alert" role="alert">{errorText(error)}</p>
       <button type="button" className="btn btn--ghost" disabled={disabled || sending} onClick={() => {
         setError(null);

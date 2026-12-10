@@ -47,3 +47,12 @@ details.sport-rules > summary {
 }
 .sport-rules dt { font-weight: 800; color: var(--accent-ink); }
 .sport-rules dd { margin: 0; color: var(--text); font-weight: 500; line-height: 1.45; }
+
+.tv-avatars > .sport-rules { width: min(100%, 72rem); margin: 0; }
+@media (min-width: 48rem) {
+  .tv-avatars .sport-rules dl {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5rem;
+    font-size: clamp(1rem, 1.25vw, 1.25rem);
+  }
+}
