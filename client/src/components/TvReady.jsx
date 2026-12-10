@@ -9,7 +9,8 @@
 import { PHASES, isController } from '@wee/shared/protocol.js';
 import { CheckIcon } from './icons.jsx';
 import { TennisPlayerAvatar } from './PlayerAvatar.jsx';
-import { BowlingArenaPreview } from './BowlingArena.jsx';
+import { SPORT_ARENAS } from '../../../shared/sportArenas.js';
+import { ArenaPreview } from './Arena.jsx';
 
 function GearIcon({ sport, color, name }) {
   return sport === 'bowling' ? (
@@ -36,12 +37,13 @@ function GearIcon({ sport, color, name }) {
 export function TvReady({ lobby }) {
   const counting = lobby.phase === PHASES.COUNTDOWN;
   const { players } = lobby;
+  const arenas = SPORT_ARENAS[lobby.sport];
   const leader = players.find(player => player.slot === lobby.leaderSlot);
   if (!players.length) return <p className="host-lobby__waiting" role="status">Waiting for players…</p>;
   const cue = lobby.resumeGame ? 'Everyone keeps their place.' : counting ? 'Starting…' : lobby.canStart && leader ? `Start from ${leader.name}’s phone` : 'Get ready on your phone';
 
   return (
-    <section className="ready" data-counting={counting} data-sport={lobby.sport}
+    <section className="ready" data-counting={counting} data-has-arena={Boolean(arenas)}
       data-compact={players.length > 2} aria-label="Lobby players">
       <ul className="ready__cards" aria-label="Joined players" aria-live="polite">
         {players.map(({ slot, name, ready, setup, color, racketColor, ballColor }) => (
@@ -75,7 +77,7 @@ export function TvReady({ lobby }) {
         ))}
       </ul>
 
-      {lobby.sport === 'bowling' && <BowlingArenaPreview selected={lobby.bowlingArena} />}
+      {arenas && <ArenaPreview sport={lobby.sport} selected={lobby[arenas.field] ?? arenas.defaultId} />}
       <p className="host-lobby__start-cue" role="status">{cue}</p>
     </section>
   );

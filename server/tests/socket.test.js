@@ -60,33 +60,37 @@ test('the TV and both phones enter the rules together and get one final countdow
   for (const screen of await playing) assert.equal(screen.gameId, gameId);
 });
 
-test('the lead phone locks the shared bowling arena when avatar selection starts', async t => {
-  const {client} = await fixture(t);
-  const host = await client(), leader = await client(), guest = await client();
-  const room = await send(host, EVENTS.HOST_CREATE, {v, sport: 'bowling'});
-  assert.equal(room.bowlingArena, 'breakwater');
-  await send(leader, EVENTS.PLAYER_JOIN, {v, code: room.code, name: 'Maya'});
-  const lobby = await send(guest, EVENTS.PLAYER_JOIN, {v, code: room.code, name: 'Guest'});
-  const select = {code: room.code, generation: lobby.inputGeneration, arenaId: 'orbit'};
-  for (const socket of [guest, host]) {
-    assert.equal((await send(socket, EVENTS.PLAYER_ARENA_SET, select)).error, 'not-game-leader');
-  }
-  assert.equal((await send(leader, EVENTS.PLAYER_ARENA_SET, {...select, arenaId: 'unknown'})).error, 'bad-arena');
-  assert.equal((await send(leader, EVENTS.PLAYER_ARENA_SET, {...select, generation: -1})).error, 'wrong-generation');
-  const updates = [host, leader, guest].map(socket => nextSnapshot(socket, state => state.bowlingArena === 'orbit'));
-  assert.equal((await send(leader, EVENTS.PLAYER_ARENA_SET, select)).ok, true);
-  for (const state of await Promise.all(updates)) assert.equal(state.bowlingArenaLocked, false);
-  for (const socket of [leader, guest]) {
-    await send(socket, EVENTS.PLAYER_SETUP, {setup: 'buttons'});
-    await send(socket, EVENTS.PLAYER_READY, {ready: true});
-  }
-  const started = nextSnapshot(host, state => state.phase === PHASES.AVATARS);
-  await send(leader, EVENTS.PLAYER_START);
-  const match = await started;
-  assert.equal(match.bowlingArena, 'orbit');
-  assert.equal(match.bowlingArenaLocked, true);
-  assert.equal((await send(leader, EVENTS.PLAYER_ARENA_SET, {...select, arenaId: 'clubhouse', generation: match.inputGeneration})).error, 'arena-locked');
-});
+for (const [sport, defaultArena, chosenArena] of [['bowling', 'breakwater', 'orbit'], ['tennis', 'park', 'citrus']]) {
+  test(`the lead phone locks the shared ${sport} arena when avatar selection starts`, async t => {
+    const {client} = await fixture(t);
+    const host = await client(), leader = await client(), guest = await client();
+    const room = await send(host, EVENTS.HOST_CREATE, {v, sport});
+    assert.equal(room[`${sport}Arena`], defaultArena);
+    await send(leader, EVENTS.PLAYER_JOIN, {v, code: room.code, name: 'Maya'});
+    const lobby = await send(guest, EVENTS.PLAYER_JOIN, {v, code: room.code, name: 'Guest'});
+    const select = {code: room.code, generation: lobby.inputGeneration, arenaId: chosenArena};
+    for (const socket of [guest, host]) {
+      assert.equal((await send(socket, EVENTS.PLAYER_ARENA_SET, select)).error, 'not-game-leader');
+    }
+    assert.equal((await send(leader, EVENTS.PLAYER_ARENA_SET, {...select, arenaId: 'unknown'})).error, 'bad-arena');
+    assert.equal((await send(leader, EVENTS.PLAYER_ARENA_SET, {...select, generation: -1})).error, 'wrong-generation');
+    const updates = [host, leader, guest].map(socket => nextSnapshot(socket, state => state[`${sport}Arena`] === chosenArena));
+    const selected = await send(leader, EVENTS.PLAYER_ARENA_SET, select);
+    assert.equal(selected.ok, true);
+    assert.equal(selected[`${sport}Arena`], chosenArena);
+    for (const state of await Promise.all(updates)) assert.equal(state[`${sport}ArenaLocked`], false);
+    for (const socket of [leader, guest]) {
+      await send(socket, EVENTS.PLAYER_SETUP, {setup: 'buttons'});
+      await send(socket, EVENTS.PLAYER_READY, {ready: true});
+    }
+    const started = nextSnapshot(host, state => state.phase === PHASES.AVATARS);
+    await send(leader, EVENTS.PLAYER_START);
+    const match = await started;
+    assert.equal(match[`${sport}Arena`], chosenArena);
+    assert.equal(match[`${sport}ArenaLocked`], true);
+    assert.equal((await send(leader, EVENTS.PLAYER_ARENA_SET, {...select, arenaId: defaultArena, generation: match.inputGeneration})).error, 'arena-locked');
+  });
+}
 
 test('real sockets: phone and TV reconnect to the same room, and a duplicate tab loses access', async t => {
   const { client } = await fixture(t);

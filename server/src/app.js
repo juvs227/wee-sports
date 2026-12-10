@@ -236,7 +236,7 @@ export function createGameServer({ store = new RoomStore(), origins = [], tickMs
       if (result.ok) broadcast(result.code);
     });
     socket.on(EVENTS.PLAYER_ARENA_SET, (payload, ack) => {
-      const result = store.setBowlingArena(socket.id, payload);
+      const result = store.setArena(socket.id, payload);
       if (result.ok && result.changed) broadcast(result.code);
       reply(ack, result);
     });

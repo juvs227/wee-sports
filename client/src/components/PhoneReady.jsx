@@ -6,7 +6,8 @@ import { request } from '../lib/socket.js';
 import { useCountdown } from '../lib/useCountdown.js';
 import { startConfirmationKey } from '../../../shared/startConfirmation.js';
 import { sportName } from '../lib/sports.js';
-import { BowlingArenaPicker, BowlingArenaPreview } from './BowlingArena.jsx';
+import { SPORT_ARENAS } from '../../../shared/sportArenas.js';
+import { ArenaPicker, ArenaPreview } from './Arena.jsx';
 
 export function PhoneReady({ lobby, slot, disabled = false }) {
   const [sending, setSending] = useState(false);
@@ -39,8 +40,10 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
   const objectTarget = lobby.sport === 'bowling' ? 'ball' : 'racket';
   const objectColorField = lobby.sport === 'bowling' ? 'ballColor' : 'racketColor';
   const defaultObjectColor = playerColor;
-  const arenaSetup = lobby.sport === 'bowling' && lobby.phase === PHASES.READY;
-  const canChooseArena = arenaSetup && isLeader && !needsSetup && !lobby.resumeGame && !lobby.bowlingArenaLocked;
+  const arenas = SPORT_ARENAS[lobby.sport];
+  const selectedArena = arenas && (lobby[arenas.field] ?? arenas.defaultId);
+  const arenaSetup = Boolean(arenas) && lobby.phase === PHASES.READY;
+  const canChooseArena = arenaSetup && isLeader && !needsSetup && !lobby.resumeGame && !lobby[arenas.lockedField];
 
   useEffect(() => {
     if (confirmation && confirmation === confirmationKey && isLeader) dialog.current?.showModal();
@@ -62,11 +65,11 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
   }, [boundary]);
 
   useEffect(() => {
-    if (pendingArena?.accepted && lobby.bowlingArena === pendingArena.id) {
+    if (pendingArena?.accepted && selectedArena === pendingArena.id) {
       pending.current = false;
       setArenaChange(null);
     }
-  }, [pendingArena, lobby.bowlingArena]);
+  }, [pendingArena, selectedArena]);
 
   useEffect(() => {
     if (lobby.phase !== PHASES.READY || ready || needsSetup || disabled) return;
@@ -101,7 +104,7 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
   }
 
   async function chooseArena(arenaId) {
-    if (!canChooseArena || disabled || pending.current || arenaId === lobby.bowlingArena) return;
+    if (!canChooseArena || disabled || pending.current || arenaId === selectedArena) return;
     const scope = current.current;
     pending.current = true;
     setArenaChange({id: arenaId, scope, accepted: false});
@@ -168,9 +171,9 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
           : isLeader ? `${count} ${count === 1 ? 'player' : 'players'} connected. Start when everyone’s here.`
             : `You’re ready. ${leader?.name || 'The first player'} starts the game.`}</p>
       {arenaSetup && !needsSetup && (canChooseArena
-        ? <BowlingArenaPicker selected={pendingArena?.id ?? lobby.bowlingArena} onSelect={chooseArena}
+        ? <ArenaPicker sport={lobby.sport} selected={pendingArena?.id ?? selectedArena} onSelect={chooseArena}
             disabled={disabled || sending} saving={Boolean(pendingArena)} />
-        : <BowlingArenaPreview selected={lobby.bowlingArena} />)}
+        : <ArenaPreview sport={lobby.sport} selected={selectedArena} />)}
       {canChooseArena && arenaError && <p className="alert" role="alert">
         {arenaError === 'wrong-generation' ? 'The lobby changed. Choose your arena again.' : errorText(arenaError)}
       </p>}

@@ -8,7 +8,8 @@ const runtime = vi.hoisted(() => ({ world: null, onSwing: null, close: vi.fn(),
   sound: { mountButton: vi.fn(), play: vi.fn(), setActive: vi.fn(), dispose: vi.fn() } }));
 vi.mock('@wee/src/audio/sportsAudio', () => ({ createSportsAudio: () => runtime.sound }));
 vi.mock('@wee/src/Tennis/World', () => ({ World: class {
-  constructor() {
+  constructor(_container, arenaId) {
+    this.arenaId = arenaId;
     this.start = vi.fn(); this.stop = vi.fn(); this.dispose = vi.fn(); this.swing = vi.fn();
     this.setPlayerInput = vi.fn();
     this.setPlayerColors = vi.fn();
@@ -46,7 +47,7 @@ beforeEach(() => {
     setInterval, clearInterval,
   });
   vi.stubGlobal('document', {
-    querySelector: () => ({}),
+    querySelector: () => ({setAttribute: vi.fn()}),
     createElement: () => ({ setAttribute: vi.fn() }),
     body: { append: vi.fn() },
     getElementById(id) {
@@ -67,6 +68,13 @@ const state = overrides => listeners.get('message')({ source: parent, origin: lo
 const command = (payload, event = {}) => listeners.get('message')({ source: parent, origin: location.origin,
   data: { type: 'wee:game-command', command: { id: 'command-1', gameId: 'solo-match', ...payload } }, ...event });
 const commandResults = () => parent.postMessage.mock.calls.filter(([message]) => message.type === 'wee:game-command-result').map(([message]) => message);
+
+test.each([['skyline', 'skyline'], ['citrus', 'citrus'], ['unknown', 'park'], ['', 'park']])(
+  'the TV builds its initial tennis court from the game URL (%s)', async (requested, expected) => {
+    location.search = new URLSearchParams({room: 'lobby-SOLO', arena: requested}).toString();
+    await import('@wee/src/main.ts');
+    expect(runtime.world.arenaId).toBe(expected);
+  });
 
 test('the TV publishes a point once and restores its checkpoint before resuming', async () => {
   await import('@wee/src/main.ts');

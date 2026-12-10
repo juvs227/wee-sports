@@ -5,12 +5,13 @@ import { createInputId } from '../../../src/network/inputId.js';
 import {createControllerSetupRelay} from '../lib/controllerSetupRelay.js';
 import {browserDiagnostics, DIAGNOSTICS_PROBE} from '../../../shared/diagnostics.js';
 import {createDirectInput} from '../lib/directInput.js';
+import {isTennisArena} from '../../../shared/tennisArenas.js';
 
 const NO_PLAYERS = [];
 /** Authenticated bridge between the lobby and an isolated WebGL game/controller.
  * Owns input delivery, lifecycle gating, checkpoint recovery, and feedback.
  */
-export function GameFrame({ code, controller = false, controllerIntent = null, onControllerMode, player = 1, players = NO_PLAYERS, sport = 'tennis', bowlingArena, gameId, gameState, generation = 0, hostEpoch = 1, matchRound = 0, playing = true, paused = false, manuallyPaused = false, showPause = paused, pauseMessage, phase = null, tutorialStep = null, tutorialMove = null, onTutorialAttempt, onAudio, onPauseToggle, onSwing }) {
+export function GameFrame({ code, controller = false, controllerIntent = null, onControllerMode, player = 1, players = NO_PLAYERS, sport = 'tennis', tennisArena, bowlingArena, gameId, gameState, generation = 0, hostEpoch = 1, matchRound = 0, playing = true, paused = false, manuallyPaused = false, showPause = paused, pauseMessage, phase = null, tutorialStep = null, tutorialMove = null, onTutorialAttempt, onAudio, onPauseToggle, onSwing }) {
   const frame = useRef(null);
   const diagnosticScope = `bridge.${controller ? 'phone' : 'tv'}.${sport}`;
   const diagnosticRef = useRef(null);
@@ -56,7 +57,12 @@ export function GameFrame({ code, controller = false, controllerIntent = null, o
   const room = `lobby-${code}`;
   // A sport change is a bridge message, not a controller navigation: keep the
   // phone’s sensor permission and verified setup alive for the next game.
-  const src = `/${controller ? ('controller') : (sport === 'bowling' ? 'bowling' : 'game')}.html?room=${encodeURIComponent(room)}&lobby=${code}&player=${player}${controller ? '' : `&sport=${sport}`}${diagnostics.enabled ? '&diagnostics=1' : ''}`;
+  const page = controller ? 'controller' : sport === 'bowling' ? 'bowling' : 'game';
+  const query = new URLSearchParams({room, lobby: code, player});
+  if (!controller) query.set('sport', sport);
+  if (!controller && sport === 'tennis' && isTennisArena(tennisArena)) query.set('arena', tennisArena);
+  if (diagnostics.enabled) query.set('diagnostics', '1');
+  const src = `/${page}.html?${query}`;
   useEffect(() => {
     if (!playing || paused || connection !== 'online' || !gameId || !['tennis'].includes(sport)) return;
     let peer = null, disposed = false;

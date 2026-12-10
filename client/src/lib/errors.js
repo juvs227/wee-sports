@@ -20,7 +20,7 @@ const TEXT = {
   'bad-name': 'Type a name first.',
   'bad-version': 'This page is out of date. Reload and try again.',
   'bad-sport': "That sport isn't open yet.",
-  'bad-arena': 'Choose one of the bowling arenas in the lobby.',
+  'bad-arena': 'Choose one of the arenas in this lobby.',
   'arena-locked': 'This match already has an arena. Choose another when starting a new game.',
   'server-busy': 'The server is busy. Try again in a moment.',
   'rate-limited': 'Too many requests. Wait a moment and try again.',

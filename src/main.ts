@@ -7,6 +7,7 @@ import {createInputId} from './network/inputId.js';
 import {shouldTogglePause} from './network/pauseShortcut.js';
 import {createSportsAudio} from './audio/sportsAudio';
 import {isGameCommand} from '../shared/protocol.js';
+import {DEFAULT_TENNIS_ARENA, TENNIS_ARENAS, isTennisArena} from '../shared/tennisArenas.js';
 import '../client/src/styles/tokens.css';
 import './play.css';
 import './tennisHud.css';
@@ -33,9 +34,13 @@ type TennisCommand = {id: string; gameId: string} & (
 );
 
 async function main(): Promise<void> {
-  const container = document.querySelector('#scene-container');
+  const container = document.querySelector<HTMLElement>('#scene-container');
   if (!container) throw new Error('Could not find scene-container element');
-  const world = new World(container as HTMLElement);
+  const params = new URLSearchParams(location.search);
+  const requestedArena = params.get('arena');
+  const arenaId = isTennisArena(requestedArena) ? requestedArena : DEFAULT_TENNIS_ARENA;
+  const world = new World(container, arenaId);
+  container.setAttribute('aria-label', `Tennis at ${TENNIS_ARENAS.find(arena => arena.id === arenaId)!.name}`);
   const embedded = window.parent !== window;
   let lobbyPaused = embedded;
   let pageSuspended = false;
@@ -58,7 +63,6 @@ async function main(): Promise<void> {
     world.setPlayerInput(paused ? {moveX: 0, moveZ: 0} : input, 1),
   );
 
-  const params = new URLSearchParams(location.search);
   const room = params.get('room') || createInputId().slice(0, 8);
   if (!/^[a-zA-Z0-9-]{6,40}$/.test(room)) throw new Error('Invalid room');
   const url = new URL(location.href);

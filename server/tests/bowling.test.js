@@ -39,7 +39,7 @@ test('saved bowling games reopen in their arena, including legacy Clubhouse game
     assert.equal(room.bowlingArena, expectedArena);
     const seat = store.join('p1', {v, code: room.code, name: 'Maya'}, 'owner');
     assert.equal(seat.bowlingArenaLocked, true);
-    assert.equal(store.setBowlingArena('p1', {code: room.code, generation: seat.inputGeneration, arenaId: 'clubhouse'}).error, 'arena-locked');
+    assert.equal(store.setArena('p1', {code: room.code, generation: seat.inputGeneration, arenaId: 'clubhouse'}).error, 'arena-locked');
     store.disconnect('p1');
     const resumed = store.resume('new-phone', {v, code: room.code, role: 'player', token: seat.token}, 'owner');
     assert.equal(resumed.bowlingArena, expectedArena);
@@ -59,15 +59,19 @@ test('saved bowling games reopen in their arena, including legacy Clubhouse game
 
 test('sport switches and leadership changes use the current lobby and bowling selection', () => {
   const {store, room: {code}} = readyBowling(2);
-  const choose = (socket, arenaId) => store.setBowlingArena(socket, {code, generation: store.lobby(code).inputGeneration, arenaId});
+  const choose = (socket, arenaId) => store.setArena(socket, {code, generation: store.lobby(code).inputGeneration, arenaId});
   assert.equal(choose('p1', 'orbit').ok, true);
   store.remove('p1');
   assert.equal(choose('p2', 'clubhouse').ok, true);
   assert.equal(store.switchSport('tv', {gameId: null, sport: 'tennis'}).ok, true);
   assert.equal(store.lobby(code).bowlingArena, undefined);
-  assert.equal(choose('p2', 'orbit').error, 'bad-sport');
+  assert.equal(store.lobby(code).tennisArena, 'park');
+  assert.equal(choose('p2', 'orbit').error, 'bad-arena');
+  assert.equal(choose('p2', 'citrus').ok, true);
   assert.equal(store.switchSport('tv', {gameId: null, sport: 'bowling'}).ok, true);
   assert.equal(store.lobby(code).bowlingArena, 'breakwater');
+  assert.equal(store.lobby(code).tennisArena, undefined);
+  assert.equal(choose('p2', 'skyline').error, 'bad-arena');
 });
 
 test('bowling supports setup for all four seats and requires each controller before ready', () => {

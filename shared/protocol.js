@@ -85,7 +85,8 @@ export const PHASES = {
  *
  * Create/join/resume acknowledgements additionally contain a private token
  * and role. Never send those fields in LOBBY_UPDATE or include them in a URL.
- * Bowling snapshots also carry bowlingArena and bowlingArenaLocked.
+ * Bowling snapshots carry bowlingArena and bowlingArenaLocked. Tennis
+ * snapshots carry tennisArena and tennisArenaLocked.
  *
  * vote is null until the vote opens. While it is open it says who has voted
  * but not what they picked: { msLeft, voted: [slot] }. Once resolved, it
@@ -105,7 +106,7 @@ export const EVENTS = {
   /** TV -> server: open a lobby. Ack: { ok, ...snapshot }. */
   HOST_CREATE: 'host:create',
   PLAYER_START: 'player:start',
-  /** Lead phone -> server: { code, generation, arenaId } before starting bowling. */
+  /** Lead phone -> server: { code, generation, arenaId } for the room's sport before starting. */
   PLAYER_ARENA_SET: 'player:arena-set',
   HOST_SWITCH_SPORT: 'host:switch-sport',
   PLAYER_SWITCH_SPORT: 'player:switch-sport',

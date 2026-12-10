@@ -39,20 +39,69 @@ function fixture(sport = 'tennis', count = 2) {
   return {store, room, seats, clock, start};
 }
 
+function tennisCheckpoint() {
+  return {
+    version: 1, boundary: 'point', humanOpponent: false, serveAttempt: 2,
+    score: {version: 1, points: [1, 2], games: [0, 0], sets: []},
+    settings: {format: 'quick', assistance: 'standard', botDifficulty: 'standard', timingAssist: false, autoMove: true},
+  };
+}
+
+test('a saved solo tennis match restores its court and owner, including legacy Park matches', () => {
+  for (const arenaId of [undefined, 'citrus', 'skyline']) {
+    const state = tennisCheckpoint();
+    if (arenaId) state.settings.arenaId = arenaId;
+    const source = {sport: 'tennis', state, participantProfileId: 'owner', participantName: 'Maya'};
+    let now = 0;
+    const store = new RoomStore({now: () => now});
+    const room = store.createRecovery('tv', {matchId: 'saved'}, source);
+    assert.equal(room.tennisArena, arenaId ?? 'park');
+    const join = {v, code: room.code, name: 'Maya'};
+    assert.equal(store.join('guest', join, 'other').error, 'recovery-owner-required');
+    const seat = store.join('p1', join, 'owner');
+    assert.equal(seat.tennisArenaLocked, true);
+    assert.equal(store.join('duplicate', join, 'owner').error, 'room-full');
+    assert.equal(store.setArena('p1', {code: room.code, generation: seat.inputGeneration, arenaId: 'park'}).error, 'arena-locked');
+    store.disconnect('p1');
+    const resumed = store.resume('phone', {v, code: room.code, role: 'player', token: seat.token}, 'owner');
+    assert.equal(resumed.tennisArena, room.tennisArena);
+    assert.equal(resumed.tennisArenaLocked, true);
+    store.setSetup('phone', {setup: 'buttons'});
+    store.setReady('phone', {ready: true});
+    assert.equal(store.startGame('phone').ok, true);
+    assert.equal(store.lobby(room.code).phase, PHASES.COUNTDOWN);
+    now += COUNTDOWN_SECONDS * 1000;
+    store.finishCountdown(room.code);
+    const game = store.lobby(room.code);
+    assert.equal(game.tennisArena, room.tennisArena);
+    assert.deepEqual(store.recovery('tv', game).checkpoint.payload, state);
+  }
+});
+
+test('durable tennis recovery rejects an invalid court before creating a room', () => {
+  const store = new RoomStore();
+  const state = tennisCheckpoint();
+  state.settings.arenaId = 'orbit';
+  const source = {sport: 'tennis', state, participantProfileId: 'owner', participantName: 'Maya'};
+  assert.equal(store.createRecovery('tv', {matchId: 'saved'}, source).error, 'invalid-checkpoint');
+  assert.equal(store.roomCount, 0);
+});
+
 for (const sport of ['bowling', 'tennis']) {
   test(`${sport}: Continue restores the last completed turn and New game clears it`, () => {
     const {store, room, clock, start} = fixture(sport, 1);
-    const selectArena = arenaId => store.setBowlingArena('p1', {code: room.code, generation: store.lobby(room.code).inputGeneration, arenaId});
-    if (sport === 'bowling') assert.equal(selectArena('orbit').ok, true);
+    const [arena, alternate] = sport === 'bowling' ? ['orbit', 'clubhouse'] : ['skyline', 'citrus'];
+    const selectArena = arenaId => store.setArena('p1', {code: room.code, generation: store.lobby(room.code).inputGeneration, arenaId});
+    assert.equal(selectArena(arena).ok, true);
     const gameId = start();
     const payload = sport === 'tennis'
-      ? {version: 1, boundary: 'point', humanOpponent: false, serveAttempt: 2,
-          score: {version: 1, points: [1, 2], games: [0, 0], sets: []},
-          settings: {format: 'quick', assistance: 'standard', botDifficulty: 'standard', timingAssist: false, autoMove: true}}
+      ? tennisCheckpoint()
       : {version: 1, boundary: 'settled', match: {version: 1, players: [{player: 1, name: 'Player 1'}], deliveries: [[7]]},
           pins: [{id: 7, standing: true, position: [-0.45, 0.145, 19.08], quaternion: [0, 0, 0, 1]}], settings: {aim: 0.2}};
     const {hostEpoch, inputGeneration} = store.lobby(room.code);
     const save = {gameId, hostEpoch, generation: inputGeneration, sport, rulesVersion: 1, checkpointVersion: 1, expectedRevision: 0, payload};
+    const wrongArena = {...payload, settings: {...payload.settings, arenaId: alternate}};
+    assert.equal(store.saveCheckpoint('tv', {...save, payload: wrongArena}).error, 'invalid-checkpoint');
     assert.equal(store.saveCheckpoint('tv', save).ok, true);
     const wrongRoster = sport === 'tennis' ? {...payload, humanOpponent: true} : {...payload, pins: []};
     assert.equal(store.saveCheckpoint('tv', {...save, expectedRevision: 1, payload: wrongRoster}).error, 'invalid-checkpoint');
@@ -63,7 +112,7 @@ for (const sport of ['bowling', 'tennis']) {
     assert.equal(store.saveCheckpoint('tv', save).error, 'unstable-checkpoint');
     assert.equal(store.returnToLobby('p1', {gameId}, 'player').ok, true);
     assert.equal(store.lobby(room.code).resumeGame.gameId, gameId);
-    if (sport === 'bowling') assert.equal(selectArena('breakwater').error, 'arena-locked');
+    assert.equal(selectArena(alternate).error, 'arena-locked');
     store.setReady('p1', {ready: true});
     assert.equal(store.resolveMatch('tv', {gameId, choice: 'continue'}).ok, true);
     clock.now += 5000;
@@ -71,14 +120,14 @@ for (const sport of ['bowling', 'tennis']) {
     const resumed = store.lobby(room.code);
     assert.equal(resumed.phase, PHASES.GAME);
     assert.equal(resumed.gameId, gameId);
-    const expectedPayload = sport === 'bowling' ? {...payload, settings: {...payload.settings, arenaId: 'orbit'}} : payload;
+    const expectedPayload = {...payload, settings: {...payload.settings, arenaId: arena}};
     assert.deepEqual(store.recovery('tv', {gameId, hostEpoch: resumed.hostEpoch}).checkpoint.payload, expectedPayload);
-    if (sport === 'bowling') assert.equal(resumed.bowlingArena, 'orbit');
+    assert.equal(resumed[`${sport}Arena`], arena);
     assert.equal(store.saveCheckpoint('tv', save).error, 'wrong-generation');
 
     assert.equal(store.returnToLobby('tv', {gameId}).ok, true);
     assert.equal(store.resolveMatch('tv', {gameId, choice: 'new'}).ok, true);
-    if (sport === 'bowling') assert.equal(selectArena('clubhouse').ok, true);
+    assert.equal(selectArena(alternate).ok, true);
     assert.notEqual(start(), gameId);
     assert.equal(store.lobby(room.code).recovery.available, false);
   });
