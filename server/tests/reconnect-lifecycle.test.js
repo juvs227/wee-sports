@@ -71,10 +71,10 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-function render() {
+function render(role = 'player') {
   h.ri = 0;
   h.si = 0;
-  return useReconnect('player', 'K7PM');
+  return useReconnect(role, 'K7PM');
 }
 const restored = {
   ok: true,
@@ -272,4 +272,15 @@ test('hiding the controller invalidates a pending resume response', async () => 
   expect(render().snapshot).toBe(null);
   expect(render().reconnecting).toBe(true);
   expect(h.save).not.toHaveBeenCalled();
+});
+
+
+test.each(['host', 'player'])('%s uses the same playing colors on old bowling snapshots', async role => {
+  h.request.mockResolvedValue({...restored, sport: 'bowling', players: [{slot: 7, name: 'Taylor'}]});
+  render(role);
+  cleanup = h.effects[0]();
+  await Promise.resolve();
+  expect(render(role).snapshot.players[0]).toMatchObject({color: '#99602c', ballColor: '#99602c', racketColor: '#99602c'});
+  h.handlers.get(EVENTS.LOBBY_UPDATE)({code: 'K7PM', players: [{slot: 7, color: '#012345', ballColor: '#abcdef'}]});
+  expect(render(role).snapshot.players[0]).toMatchObject({color: '#012345', ballColor: '#abcdef', racketColor: '#012345'});
 });

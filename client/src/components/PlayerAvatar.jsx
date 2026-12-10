@@ -2,11 +2,21 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-const PLAYER_COLORS = ['#3b82f6', '#ef4444', '#2b9a66', '#e0a100'];
+import {defaultPlayerColor} from '../../../shared/playerColors.js';
 
 /** Render the same player model used by tennis in a compact ready-screen view. */
 export function TennisPlayerAvatar({ slot, name, color, size = 96 }) {
   const canvasRef = useRef(null);
+  const tint = color ?? defaultPlayerColor(slot);
+  const currentTint = useRef(tint);
+  const coloredMaterials = useRef([]);
+
+  // Swatches can change several times while one preview is open. Keep the
+  // same renderer and model, including a load that is still in flight.
+  useEffect(() => {
+    currentTint.current = tint;
+    for (const material of coloredMaterials.current) material.color.set(tint);
+  }, [tint]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -44,7 +54,16 @@ export function TennisPlayerAvatar({ slot, name, color, size = 96 }) {
         if (!(child instanceof THREE.Mesh)) return;
         const recolor = (material) => {
           const cloned = material.clone();
-          if ('color' in cloned) cloned.color.set(color ?? PLAYER_COLORS[slot] ?? PLAYER_COLORS[0]);
+          // The unpainted GLB defaults to fully metallic. A matte finish in
+          // the preview's small light rig keeps the selected colors legible.
+          if (cloned.isMeshStandardMaterial) {
+            cloned.metalness = 0.1;
+            cloned.roughness = 0.55;
+          }
+          if ('color' in cloned) {
+            cloned.color.set(currentTint.current);
+            coloredMaterials.current.push(cloned);
+          }
           return cloned;
         };
         child.material = Array.isArray(child.material)
@@ -59,6 +78,7 @@ export function TennisPlayerAvatar({ slot, name, color, size = 96 }) {
       model.scale.setScalar(scale);
       model.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
       modelRoot.add(model);
+      canvas.dataset.loaded = 'true';
     });
 
     let frame;
@@ -72,6 +92,8 @@ export function TennisPlayerAvatar({ slot, name, color, size = 96 }) {
 
     return () => {
       disposed = true;
+      coloredMaterials.current = [];
+      delete canvas.dataset.loaded;
       cancelAnimationFrame(frame);
       renderer.dispose();
       modelRoot.traverse((object) => {
@@ -81,9 +103,7 @@ export function TennisPlayerAvatar({ slot, name, color, size = 96 }) {
         materials.forEach((material) => material.dispose());
       });
     };
-  }, [slot, color]);
-
-
+  }, [size]);
 
   return (
     <canvas

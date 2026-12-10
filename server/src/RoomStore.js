@@ -19,6 +19,7 @@ import {checkpoint as validateCheckpoint, validateRoomCheckpoint} from '../profi
 
 import {negotiateControllerCapabilities, supportsSport} from '../../shared/controllerCapabilities.js';
 import {SPORT_ARENAS} from '../../shared/sportArenas.js';
+import {withDefaultPlayerColors} from '../../shared/playerColors.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import {CODE_ALPHABET, CODE_LENGTH, COUNTDOWN_SECONDS, ERRORS, MAX_PLAYERS, NAME_MAX, OPEN_SPORTS, PHASES, PICKS, PROTOCOL_VERSION, READY_AT_PLAYERS, RECONNECT_MS, TUTORIAL_MOVES, VOTE_SECONDS, cleanName, hasTutorial, isRoomCode, isSwing, isRoll, isGameHit, isTennisState, isBowlingState, isAim, isStrokeResult, isController, isGameCommand, isGameOptions, playerCapacity} from '../../shared/protocol.js';
@@ -27,7 +28,6 @@ const MAX_CODE_ATTEMPTS = 50;
 const COUNTDOWN_MS = COUNTDOWN_SECONDS * 1000;
 const VOTE_MS = VOTE_SECONDS * 1000;
 const AIM_INTERVAL_MS = 12;
-const PLAYER_COLORS = ['#3b82f6', '#ef4444', '#2b9a66', '#e0a100'];
 
 function arenaLocked(room) {
   return room.phase !== PHASES.READY || Boolean(room.savedMatch || room.recoverySource?.payload);
@@ -151,16 +151,13 @@ export class RoomStore {
     const unique = this.#uniqueName(room, cleaned);
     const memberId = this.#addSession(playerId, code, 'player');
     this.#members.get(memberId).capabilities = negotiation.capabilities;
-    room.players.set(memberId, {
+    room.players.set(memberId, withDefaultPlayerColors({
       slot,
       name: unique,
       ready: false,
       setup: null,
-      color: PLAYER_COLORS[slot],
-      racketColor: PLAYER_COLORS[slot],
-      ballColor: PLAYER_COLORS[slot],
       handedness: 'right',
-    });
+    }));
     room.savedMatch = null; // A different roster must start its own match.
     // Existing phones have already confirmed Play; a new guest only readies their own seat.
     if (room.phase !== PHASES.READY) this.#resetReady(room);

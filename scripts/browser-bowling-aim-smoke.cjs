@@ -44,7 +44,7 @@ const base = process.env.WEE_SMOKE_URL || 'http://127.0.0.1:5205';
     await phone.getByLabel('Your playing name', {exact: true}).fill('Aim precision');
     await phone.getByRole('button', {name: 'Play', exact: true}).click();
     const controllerElement = phone.locator('iframe[title="Bowling phone controller"]');
-    await controllerElement.waitFor();
+    await controllerElement.waitFor({state: 'attached'});
     const controller = await (await controllerElement.elementHandle()).contentFrame();
     await phone.getByRole('button', {name: 'Start game', exact: true}).click();
     await phone.getByRole('button', {name: 'Start now', exact: true}).click();

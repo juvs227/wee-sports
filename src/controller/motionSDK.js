@@ -34,7 +34,7 @@ export function createMotionSDK({
 } = {}) {
   let paused = false;
   let latestOrientation = null;
-  let motionSetup = createAutomaticMotionSetup({readyGapSeconds: 1.5});
+  const motionSetup = createAutomaticMotionSetup({readyGapSeconds: 1.5});
   let detector = initialDetector;
 
   const orientation = createOrientationSource({
@@ -52,8 +52,6 @@ export function createMotionSDK({
       const result = motionSetup.push(rawSample, {safeBoundary: paused});
       if (!result.ready) return;
       if (result.justReady) onReady();
-      if (paused) return;
-
       const legacy = toLegacyMotionSample(result.sample, {timeOriginSeconds: 0});
       if (!legacy) return;
 
@@ -72,7 +70,9 @@ export function createMotionSDK({
         orientation: latestOrientation,
       };
 
-      detector?.push(sample, emit);
+      // Settings still needs live readings for power tuning and connection
+      // status. Only the gameplay detector is suspended while settings is open.
+      if (!paused) detector?.push(sample, emit);
       onSample(sample);
     },
     onReset() {
@@ -82,8 +82,9 @@ export function createMotionSDK({
   });
 
   return {
-    async start(options = {}) {
-      await adapter.start(options);
+    async start({reusePermission = false} = {}) {
+      motionSetup.reset();
+      await adapter.start({requestPermission: !reusePermission});
       orientation.start();
     },
     stop() {

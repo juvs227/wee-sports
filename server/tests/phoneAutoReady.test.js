@@ -13,6 +13,7 @@ vi.mock('@client/lib/useCountdown.js', () => ({useCountdown: () => 5}));
 import {PhoneReady} from '@client/components/PhoneReady.jsx';
 import {ArenaPicker, ArenaPreview} from '@client/components/Arena.jsx';
 import {TvReady} from '@client/components/TvReady.jsx';
+import {PhonePlayerColors} from '@client/components/PhonePlayerColors.jsx';
 
 beforeEach(() => {
   h.effects = []; h.refs = []; h.states = []; h.request.mockReset(); h.request.mockResolvedValue({ok: true});
@@ -124,6 +125,10 @@ test.each(venueCases)('$sport leader chooses an arena before Start, and an arena
   const ready = lobby({players: [{slot: 0, name: 'Sam', ready: true, setup: 'buttons'}],
     sport, inputGeneration: 12, [field]: initial});
   const f = mount({lobby: ready});
+  const change = sport === 'bowling' ? 'Change lane' : 'Change court';
+  expect(f.component(ArenaPicker)).toBeUndefined();
+  expect(f.component(ArenaPreview).props.selected).toBe(initial);
+  f.button(change).props.onClick(); f.render();
   const picker = f.component(ArenaPicker);
   expect(picker.props.sport).toBe(sport);
   expect(picker.props.selected).toBe(initial);
@@ -143,6 +148,9 @@ test.each(venueCases)('$sport leader chooses an arena before Start, and an arena
   f.render({lobby: {...ready, [field]: pick}});
   f.render();
   expect(f.component(ArenaPicker).props.selected).toBe(pick);
+  f.button('Done').props.onClick(); f.render();
+  expect(f.component(ArenaPicker)).toBeUndefined();
+  expect(f.component(ArenaPreview).props.selected).toBe(pick);
   expect(f.button('Start game').props.disabled).toBe(false);
   f.button('Start game').props.onClick(); f.render();
   f.render({lobby: ready});
@@ -153,6 +161,7 @@ test.each(venueCases)('$sport leader chooses an arena before Start, and an arena
 test('a rejected arena choice restores the room selection and a late reply cannot affect a new lobby', async () => {
   const ready = lobby({players: [{slot: 0, name: 'Sam', ready: true, setup: 'buttons'}], bowlingArena: 'clubhouse'});
   const f = mount({lobby: ready});
+  f.button('Change lane').props.onClick(); f.render();
   h.request.mockResolvedValueOnce({ok: false, error: 'timeout'});
   await f.component(ArenaPicker).props.onSelect('orbit');
   f.render();
@@ -166,7 +175,9 @@ test('a rejected arena choice restores the room selection and a late reply canno
   f.render({lobby: {...ready, bowlingArena: 'orbit'}});
   expect(f.button('Start game').props.disabled).toBe(true);
   f.render({lobby: {...ready, code: 'EFGH', bowlingArena: 'breakwater'}});
-  expect(f.component(ArenaPicker).props.selected).toBe('breakwater');
+  expect(f.component(ArenaPicker)).toBeUndefined();
+  expect(f.component(ArenaPreview).props.selected).toBe('breakwater');
+  f.button('Change lane').props.onClick(); f.render();
   finish({ok: true}); await oldRequest; f.render();
   expect(f.component(ArenaPicker).props.selected).toBe('breakwater');
   expect(f.button('Start game').props.disabled).toBe(false);
@@ -178,6 +189,7 @@ test.each(venueCases)('$sport guests and resumed matches show a read-only arena 
   const f = mount({lobby: ready, slot: 1});
   expect(f.component(ArenaPicker)).toBeUndefined();
   expect(f.component(ArenaPreview).props).toMatchObject({sport, selected: pick});
+  expect(f.button(sport === 'bowling' ? 'Change lane' : 'Change court')).toBeUndefined();
   f.render({slot: 0, lobby: {...ready, resumeGame: {gameId: 'saved'}, [field + 'Locked']: true}});
   expect(f.component(ArenaPicker)).toBeUndefined();
   expect(f.component(ArenaPreview).props.selected).toBe(pick);
@@ -197,4 +209,44 @@ test.each(venueCases)('$sport TV preview uses the selected arena image from the 
   const figure = ArenaPreview(selected.props);
   expect(text(figure)).toContain(pickName);
   expect(nodes(figure).find(node => node.type === 'img').props.src).toBe(`/assets/${sport}-arenas/${pick}.webp`);
+});
+
+test.each(venueCases)('$sport player setup shows the personal preview and sends sport-specific colors', async ({sport}) => {
+  const seat = {slot: 0, name: 'Sam', setup: 'buttons', color: '#112233', racketColor: '#aabbcc', ballColor: '#556677'};
+  const f = mount({lobby: lobby({sport, phase: PHASES.AVATARS, players: [seat]})});
+  f.render();
+  expect(f.component(ArenaPreview)).toBeUndefined();
+  expect(f.component(ArenaPicker)).toBeUndefined();
+  const colors = f.component(PhonePlayerColors);
+  const gear = sport === 'bowling' ? 'ball' : 'racket';
+  expect(colors.props.playerColor).toBe(seat.color);
+  expect(colors.props.gearColor).toBe(seat[gear + 'Color']);
+  await colors.props.onChange(gear, '#9784f1');
+  f.render();
+  expect(h.request).toHaveBeenCalledExactlyOnceWith(EVENTS.PLAYER_COLOR_SET, {target: gear, color: '#9784f1'});
+  expect(f.component(PhonePlayerColors).props.gearColor).toBe('#9784f1');
+});
+
+test.each([true, false])('closing the picker during a save keeps Start synchronized (accepted=%s)', async accepted => {
+  const ready = lobby({bowlingArena: 'breakwater', players: [{slot: 0, ready: true, setup: 'buttons'}]});
+  const f = mount({lobby: ready});
+  f.button('Change lane').props.onClick(); f.render();
+  let finish;
+  h.request.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+  const save = f.component(ArenaPicker).props.onSelect('orbit');
+  f.render();
+  f.button('Done').props.onClick(); f.render();
+  expect(f.component(ArenaPicker)).toBeUndefined();
+  expect(f.button('Start game').props.disabled).toBe(true);
+  finish(accepted ? {ok: true} : {ok: false, error: 'timeout'});
+  await save; f.render();
+  if (accepted) {
+    expect(f.button('Start game').props.disabled).toBe(true);
+    f.render({lobby: {...ready, bowlingArena: 'orbit'}});
+    f.render();
+  } else {
+    expect(f.text()).toContain("Couldn't reach");
+  }
+  expect(f.component(ArenaPreview).props.selected).toBe(accepted ? 'orbit' : 'breakwater');
+  expect(f.button('Start game').props.disabled).toBe(false);
 });

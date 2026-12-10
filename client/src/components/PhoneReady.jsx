@@ -7,7 +7,9 @@ import { useCountdown } from '../lib/useCountdown.js';
 import { startConfirmationKey } from '../../../shared/startConfirmation.js';
 import { sportName } from '../lib/sports.js';
 import { SPORT_ARENAS } from '../../../shared/sportArenas.js';
-import { ArenaPicker, ArenaPreview } from './Arena.jsx';
+import { ArenaPicker, ArenaPreview, PhoneScreenTitle } from './Arena.jsx';
+import { PhonePlayerColors } from './PhonePlayerColors.jsx';
+import './PhoneReady.css';
 
 export function PhoneReady({ lobby, slot, disabled = false }) {
   const [sending, setSending] = useState(false);
@@ -17,6 +19,8 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
   const [objectColor, setObjectColor] = useState('#ffffff');
   const [arenaChange, setArenaChange] = useState(null);
   const [arenaError, setArenaError] = useState(null);
+  const [chooserScope, setChooserScope] = useState(null);
+  const chooser = useRef(null);
   const pending = useRef(false);
   const dialog = useRef(null);
   const [confirmation, setConfirmation] = useState(null);
@@ -37,13 +41,23 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
   const count = lobby.players.length;
   const readyCount = lobby.players.filter(player => player.ready).length;
   const supportsColorPicker = lobby.sport === 'tennis' || lobby.sport === 'bowling';
-  const objectTarget = lobby.sport === 'bowling' ? 'ball' : 'racket';
   const objectColorField = lobby.sport === 'bowling' ? 'ballColor' : 'racketColor';
-  const defaultObjectColor = playerColor;
   const arenas = SPORT_ARENAS[lobby.sport];
   const selectedArena = arenas && (lobby[arenas.field] ?? arenas.defaultId);
   const arenaSetup = Boolean(arenas) && lobby.phase === PHASES.READY;
   const canChooseArena = arenaSetup && isLeader && !needsSetup && !lobby.resumeGame && !lobby[arenas.lockedField];
+
+  const venue = lobby.sport === 'bowling' ? 'lane' : 'court';
+  const choosing = Boolean(canChooseArena && !disabled && chooserScope === current.current);
+
+  useEffect(() => {
+    if (choosing && !chooser.current?.open) chooser.current?.showModal();
+  }, [choosing]);
+
+  function closeChooser() {
+    chooser.current?.close();
+    setChooserScope(null);
+  }
 
   useEffect(() => {
     if (confirmation && confirmation === confirmationKey && isLeader) dialog.current?.showModal();
@@ -61,6 +75,7 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
     setSending(false);
     setArenaChange(null);
     setArenaError(null);
+    setChooserScope(null);
     pending.current = false;
   }, [boundary]);
 
@@ -95,12 +110,18 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
     if (!result?.ok) setError(result?.error ?? 'disconnected');
   }
 
-  async function changeColor(target, event) {
-    const nextColor = event.target.value;
+  async function changeColor(target, nextColor) {
+    if (sending || disabled || lobby.phase !== PHASES.AVATARS) return;
+    const scope = current.current;
+    setError(null);
     if (target === 'player') setPlayerColor(nextColor);
     else setObjectColor(nextColor);
     const result = await request(EVENTS.PLAYER_COLOR_SET, { target, color: nextColor });
-    if (!result?.ok) setError(result?.error ?? 'disconnected');
+    if (current.current !== scope || result?.ok) return;
+    const rollback = target === 'player' ? ownSeat.color : ownSeat[objectColorField] ?? ownSeat.color;
+    const setColor = target === 'player' ? setPlayerColor : setObjectColor;
+    if (rollback) setColor(color => color === nextColor ? rollback : color);
+    setError(result?.error ?? 'disconnected');
   }
 
   async function chooseArena(arenaId) {
@@ -134,61 +155,83 @@ export function PhoneReady({ lobby, slot, disabled = false }) {
     if (!result?.ok) setError(result?.error ?? 'disconnected');
   }
 
-  return <section className={`phone-ready${arenaSetup ? ' phone-ready--arena' : ''}`}>
-    {supportsColorPicker && ownSeat && !arenaSetup ? (
-      <div className="seat" style={{ justifyContent: 'center', marginBottom: '1rem' }}>
-        <span className="seat__badge" data-slot={ownSeat.slot}>P{ownSeat.slot + 1}</span>
-        <span>{ownSeat.name}</span>
+  const arenaAlert = canChooseArena && arenaError && <p className="alert" role="alert">
+    {arenaError === 'wrong-generation' ? 'The lobby changed. Choose again.' : errorText(arenaError)}
+  </p>;
+  if (counting) return <section className="phone-countdown">
+    <h1 className="phone-screen-title" role="timer">{disabled ? 'Countdown paused' : secondsLeft > 0 ? `Starting in ${secondsLeft}…` : 'Go!'}</h1>
+  </section>;
+
+  if (lobby.phase === PHASES.AVATARS) return <section className="phone-stage phone-stage--player">
+    <PhoneScreenTitle sport={lobby.sport}>Your player</PhoneScreenTitle>
+    {supportsColorPicker && ownSeat && <PhonePlayerColors seat={ownSeat} sport={lobby.sport} playerColor={playerColor}
+      gearColor={objectColor} onChange={changeColor} disabled={disabled || sending || needsSetup} />}
+    <div className="phone-stage__footer">
+      {error && <p className="alert" role="alert">{errorText(error)}</p>}
+      <p className="phone-stage__hint" role="status">{readyCount}/{count} ready</p>
+      <button type="button" className={`btn ${ready ? 'btn--ghost' : 'btn--primary'} phone-stage__action`}
+        aria-pressed={ready} disabled={sending || disabled || needsSetup} onClick={() => setAvatarReady(!ready)}>
+        {ready ? 'Ready ✓ (tap to undo)' : 'Ready'}
+      </button>
+    </div>
+  </section>;
+
+  return <section className="phone-stage phone-stage--lobby">
+    <PhoneScreenTitle sport={lobby.sport}>{sportName(lobby.sport)} lobby</PhoneScreenTitle>
+    {arenaSetup && !needsSetup && <div className="phone-venue" data-can-change={canChooseArena}>
+      <ArenaPreview sport={lobby.sport} selected={selectedArena} />
+      {canChooseArena && <button type="button" className="btn btn--ghost phone-venue__change" disabled={disabled || sending}
+        aria-haspopup="dialog" onClick={() => setChooserScope(current.current)}>Change {venue}</button>}
+    </div>}
+    {choosing && <dialog className="arena-sheet" ref={chooser} aria-labelledby="arena-sheet-title" onCancel={closeChooser}>
+      <div className="arena-sheet__page">
+        <div className="arena-sheet__nav">
+          <button type="button" className="btn btn--ghost arena-sheet__back" aria-label="Back to lobby" onClick={closeChooser} autoFocus>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m12 5-7 7 7 7M5 12h15" />
+            </svg>
+          </button>
+          <span>Room {lobby.code}</span>
+        </div>
+        <PhoneScreenTitle sport={lobby.sport} id="arena-sheet-title">Choose a {venue}</PhoneScreenTitle>
+        <ArenaPicker sport={lobby.sport} selected={pendingArena?.id ?? selectedArena} onSelect={chooseArena}
+          disabled={disabled || sending} saving={Boolean(pendingArena)} />
+        <div className="phone-stage__footer">
+          {arenaAlert}
+          <p className="phone-stage__hint" role="status">{pendingArena ? 'Saving…' : 'Selection appears on the TV.'}</p>
+          <button className="btn btn--primary phone-stage__action" type="button" onClick={closeChooser}>Done</button>
+        </div>
       </div>
-    ) : null}
-    {lobby.phase === PHASES.AVATARS && supportsColorPicker ? (
-      <div className="phone-ready__color-picker">
-        <label htmlFor="phone-player-color">Choose player color</label>
-        <input id="phone-player-color" type="color" value={playerColor}
-          onChange={event => changeColor('player', event)}
-          aria-label="Choose player color" disabled={disabled || sending} />
-        <label htmlFor={`phone-${objectTarget}-color`}>
-          Choose {objectTarget === 'ball' ? 'ball' : 'racket'} color
-        </label>
-        <input id={`phone-${objectTarget}-color`} type="color" value={objectColor || defaultObjectColor}
-          onChange={event => changeColor(objectTarget, event)}
-          aria-label={`Choose ${objectTarget} color`} disabled={disabled || sending} />
-        <p>Pick both colors before pressing Ready. The TV preview updates as you choose.</p>
-      </div>
-    ) : null}
-    {counting ? <h2 className="phone-ready__title" role="timer">{disabled ? 'Countdown paused' : secondsLeft > 0 ? `Starting in ${secondsLeft}…` : 'Go!'}</h2> : null}
-    {lobby.phase === PHASES.AVATARS ? (
-      <>
-        <p className="phone-ready__count" aria-live="polite">{readyCount}/{count} ready</p>
-        <button type="button" className={`btn ${ready ? 'btn--ghost' : 'btn--primary'} phone-ready__btn`}
-          aria-pressed={ready} disabled={sending || disabled || needsSetup} onClick={() => setAvatarReady(!ready)}>
-          {ready ? 'Ready ✓ (tap to undo)' : 'Ready'}
-        </button>
-      </>
-    ) : !counting ? <>
-      <p className="phone-ready__count" role="status">{lobby.resumeGame ? 'Choose Continue game or New game on the TV.' : needsSetup ? 'Getting your controller ready…'
-        : !ready ? 'Connecting your controls…'
-          : isLeader ? `${count} ${count === 1 ? 'player' : 'players'} connected. Start when everyone’s here.`
-            : `You’re ready. ${leader?.name || 'The first player'} starts the game.`}</p>
-      {arenaSetup && !needsSetup && (canChooseArena
-        ? <ArenaPicker sport={lobby.sport} selected={pendingArena?.id ?? selectedArena} onSelect={chooseArena}
-            disabled={disabled || sending} saving={Boolean(pendingArena)} />
-        : <ArenaPreview sport={lobby.sport} selected={selectedArena} />)}
-      {canChooseArena && arenaError && <p className="alert" role="alert">
-        {arenaError === 'wrong-generation' ? 'The lobby changed. Choose your arena again.' : errorText(arenaError)}
-      </p>}
-      {isLeader && !lobby.resumeGame ? <button type="button" className="btn btn--primary phone-ready__btn"
+    </dialog>}
+    <section className="lobby-players" aria-label="Players">
+      <h2>Players</h2>
+      <ul className="lobby-players__list" data-compact={count > 3}>
+        {lobby.players.map(player => {
+          const away = lobby.reconnecting?.some(member => member.role === 'player' && member.name === player.name);
+          const connected = !away && (player.setup || !isController(lobby.sport, player.slot));
+          return <li key={player.slot} className="lobby-player">
+            <span className="seat__badge" data-slot={player.slot} style={{'--player': `var(--p${player.slot + 1})`}}>P{player.slot + 1}</span>
+            <span className="lobby-player__name">{player.name}{player.slot === slot ? ' (you)' : ''}</span>
+            <span className="lobby-player__status" data-connected={Boolean(connected)}>
+              {away ? 'Reconnecting' : connected ? 'Connected' : 'Setting up'}
+            </span>
+          </li>;
+        })}
+      </ul>
+    </section>
+    <div className="phone-stage__footer">
+      {!choosing && arenaAlert}
+      {error && <p className="alert" role="alert">{errorText(error)}</p>}
+      {error && !ready && <button type="button" className="btn btn--ghost" disabled={disabled || sending}
+        onClick={() => { setError(null); setAttempt(value => value + 1); }}>Try again</button>}
+      {lobby.resumeGame ? <p className="phone-stage__hint" role="status">Choose Continue game or New game on the TV.</p>
+        : !isLeader ? <p className="phone-stage__hint" role="status">{leader?.name || 'The first player'} starts the game.</p>
+          : !lobby.canStart ? <p className="phone-stage__hint" role="status">Waiting for controllers…</p> : null}
+      {isLeader && !lobby.resumeGame && <button type="button" className="btn btn--primary phone-stage__action"
         disabled={disabled || sending || Boolean(pendingArena) || !lobby.canStart} onClick={() => {
           if (!pending.current) setConfirmation(confirmationKey);
-        }}>{sending ? 'Starting…' : 'Start game'}</button> : null}
-    </> : null}
-    {needsSetup && lobby.phase === PHASES.AVATARS ? <p className="stub__muted">Finish controller setup below to unlock Ready.</p> : null}
-    {error ? <><p className="alert" role="alert">{errorText(error)}</p>
-      <button type="button" className="btn btn--ghost" disabled={disabled || sending} onClick={() => {
-        setError(null);
-        if (ready && isLeader && lobby.canStart) setConfirmation(confirmationKey);
-        else setAttempt(value => value + 1);
-      }}>Try again</button></> : null}
+        }}>{sending ? 'Starting…' : 'Start game'}</button>}
+    </div>
     <dialog ref={dialog} className="phone-start-confirm" aria-labelledby="phone-start-title" onCancel={() => setConfirmation(null)}>
       <h2 id="phone-start-title">Start {sportName(lobby.sport)}?</h2>
       <p>{count === 1 ? 'Solo play' : `${count} players`} · Everyone ready?</p>

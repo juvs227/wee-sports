@@ -26,6 +26,11 @@ function fixture(sport = 'bowling', count = 8) {
 test('eight bowling phones have unique seats, a ninth is rejected, and the leader confirms play', () => {
   const {store, host, phones, ready, advance} = fixture();
   expect(phones.map(phone => phone.slot)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  const players = store.lobby(host.code).players;
+  expect(players.map(player => player.color)).toEqual([
+    '#3b82f6', '#ef4444', '#2b9a66', '#e0a100', '#8555cf', '#16838d', '#c44c78', '#99602c',
+  ]);
+  expect(players.every(player => player.ballColor === player.color && player.racketColor === player.color)).toBe(true);
   expect(store.join('p9', {v, code: host.code, name: 'Ninth'}).error).toBe('room-full');
   for (let i = 1; i <= 7; i++) expect(ready(i).countdownStarted).toBeUndefined();
   expect(store.lobby(host.code).phase).toBe(PHASES.READY);

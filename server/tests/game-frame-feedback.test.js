@@ -114,6 +114,21 @@ test('switching sports keeps the same controller document and sends sport throug
   expect(frames[2].src).not.toBe(frames[3].src);
 });
 
+test('only the current phone frame can dismiss its controller settings', async () => {
+  const onControllerSettingsClose = vi.fn();
+  const f = mount({controller: true, onControllerSettingsClose});
+  await f.ready;
+  expect(f.contentWindow.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'wee:lobby-state', settingsInMenu: true,
+  }), window.location.origin);
+  const closed = {type: 'wee:controller-settings-closed'};
+  await f.receive(closed, {source: {}});
+  await f.receive(closed, {origin: 'https://another.test'});
+  expect(onControllerSettingsClose).not.toHaveBeenCalled();
+  await f.receive(closed);
+  expect(onControllerSettingsClose).toHaveBeenCalledTimes(1);
+});
+
 const gameCommand = (extra = {}) => ({ id: 'options-1', gameId: 'match-a', action: 'configure', settings: { timingAssist: false }, ...extra });
 const commandResult = (extra = {}) => ({ type: 'wee:game-command-result', id: 'options-1', gameId: 'match-a', result: { ok: true }, ...extra });
 

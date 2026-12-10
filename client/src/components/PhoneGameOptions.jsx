@@ -10,7 +10,7 @@ import {SportSwitcher} from './SportSwitcher.jsx';
 import {SportRulesCard} from './SportRulesCard.jsx';
 
 /** Shared match changes belong to the first joined phone; appearance remains local to each phone. */
-export function PhoneGameOptions({lobby, slot, disabled}) {
+export function PhoneGameOptions({lobby, slot, disabled, children, onControllerSettings, onOpenChange}) {
   const dialog = useRef(null);
   const pending = useRef(false);
   const currentGame = useRef(lobby.gameId);
@@ -94,7 +94,8 @@ export function PhoneGameOptions({lobby, slot, disabled}) {
     setMessage('');
     setResultMode(true);
     dialog.current?.showModal();
-  }, [completed, disabled, lobby.paused, lobby.gameId, resultMode]);
+    onOpenChange?.(true);
+  }, [completed, disabled, lobby.paused, lobby.gameId, resultMode, onOpenChange]);
   async function command(action, detail = {}) {
     if (locked || pending.current) return;
     const gameId = lobby.gameId;
@@ -221,6 +222,7 @@ export function PhoneGameOptions({lobby, slot, disabled}) {
           setConfirmReturn(false);
           setResultMode(completed);
           dialog.current?.showModal();
+          onOpenChange?.(true);
         }}
       >
         <svg
@@ -233,15 +235,14 @@ export function PhoneGameOptions({lobby, slot, disabled}) {
           strokeLinecap="round"
           aria-hidden="true"
         >
-          <path d="M4 7h16M4 17h16" />
-          <circle cx="9" cy="7" r="3" fill="var(--surface)" />
-          <circle cx="15" cy="17" r="3" fill="var(--surface)" />
+          <path d="M4 6h16M4 12h16M4 18h16" />
         </svg>
       </button>
       <dialog
         ref={dialog}
         className={`phone-game-options${resultMode ? ' phone-game-options--result' : ''}`}
         data-sport={lobby.sport}
+        onClose={() => onOpenChange?.(Boolean(dialog.current?.open))}
         aria-labelledby="phone-game-options-title"
         onClick={event => {
           if (event.target === event.currentTarget) dialog.current?.close();
@@ -276,7 +277,7 @@ export function PhoneGameOptions({lobby, slot, disabled}) {
               className="btn btn--primary phone-options-done"
               onClick={() => dialog.current?.close()}
             >
-              {playing ? 'Back to play' : 'Back to lobby'}
+              {playing ? 'Back to play' : 'Done'}
             </button>
           ) : null}
           {resultMode ? (
@@ -340,6 +341,10 @@ export function PhoneGameOptions({lobby, slot, disabled}) {
             </div>
           ) : (
             <>
+              {onControllerSettings && <button type="button" className="btn btn--secondary" onClick={() => {
+                dialog.current?.close();
+                onControllerSettings();
+              }}>Controller settings</button>}
               <div className="phone-game-options__appearance">
                 <span>Light / dark mode</span>
                 <ThemeToggle />
@@ -365,11 +370,7 @@ export function PhoneGameOptions({lobby, slot, disabled}) {
               ) : null}
               {returnControl}
               {playing ? <SportRulesCard sport={lobby.sport} format={settings?.format} /> : null}
-              {!playing ? (
-                <p className="stub__muted">
-                  Match options will be ready when play starts.
-                </p>
-              ) : !isLeader ? (
+              {!playing ? null : !isLeader ? (
                 <p className="stub__muted">
                   The first player manages shared match settings. Your sound
                   button still controls the TV sound.
@@ -568,6 +569,7 @@ export function PhoneGameOptions({lobby, slot, disabled}) {
               <p className="phone-options-message" role="status">
                 {busy ? 'Updating the game…' : statusMessage}
               </p>
+              {children && <div className="phone-game-options__room">{children}</div>}
             </>
           )}
           {completed && isLeader ? (

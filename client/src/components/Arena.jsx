@@ -1,25 +1,28 @@
 import {SPORT_ARENAS} from '../../../shared/sportArenas.js';
-import {CheckIcon} from './icons.jsx';
+import {BallMark, BowlingIcon, CheckIcon} from './icons.jsx';
 import './Arena.css';
 
 function arenaImage(sport, id) {
   return `/assets/${sport}-arenas/${id}.webp`;
 }
 
+export function PhoneScreenTitle({sport, children, id}) {
+  const Mark = sport === 'bowling' ? BowlingIcon : BallMark;
+  return <h1 className="phone-screen-title" id={id}><Mark />{children}</h1>;
+}
+
 export function ArenaPicker({sport, selected, disabled, saving, onSelect}) {
   return (
     <fieldset className="arena-picker" disabled={disabled} aria-busy={saving}>
-      <legend>Arena {saving && <span className="arena-picker__saving">Saving…</span>}</legend>
+      <legend className="visually-hidden">Arena</legend>
       <div className="arena-picker__choices">
         {SPORT_ARENAS[sport].choices.map(({id, name}) => (
           <label key={id} className="arena-choice" data-selected={id === selected}>
+            <img src={arenaImage(sport, id)} alt="" width="768" height="432" />
             <input type="radio" name={`${sport}-arena`} value={id}
               checked={id === selected} aria-disabled={saving || undefined} onChange={() => onSelect(id)} />
-            <img src={arenaImage(sport, id)} alt="" width="160" height="90" />
             <span className="arena-choice__name">{name}</span>
-            <span className="arena-choice__mark" aria-hidden="true">
-              {id === selected && <CheckIcon />}
-            </span>
+            {id === selected && <span className="arena-choice__mark" aria-hidden="true"><CheckIcon /></span>}
           </label>
         ))}
       </div>

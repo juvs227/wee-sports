@@ -1582,33 +1582,6 @@
 .phone-join .stub__actions { display: flex; flex-direction: column; align-items: stretch; }
 .phone-join .btn--primary { min-height: 3.6rem; font-size: 1.2rem; }
 .phone-join__hint { margin-top: 1rem; text-align: center; font-size: .88rem; color: var(--text-muted); }
-.phone-session--simple { max-width: 32rem; padding-top: 1rem; }
-.phone-session--simple .you { padding: .7rem .9rem; gap: .7rem; box-shadow: none; }
-.phone-session--simple .you h1 { font-size: 1.15rem; }
-.phone-session--simple .seat__badge--big { width: 2.4rem; height: 2.4rem; font-size: .9rem; }
-.phone-session--simple .phone-ready { padding: .4rem 0; }
-.phone-session--simple .game-frame { margin-top: .4rem; }
-.phone-session .you { padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
-.phone-session__name { min-width: 0; flex: 1; }
-.phone-session__navigation { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.phone-session__navigation .btn { min-height: 44px; padding: 10px 16px; }
-.phone-session__navigation > span { color: var(--text-muted); font-size: .8rem; letter-spacing: .05em; }
-.phone-session .you h1 { font-size: 1.4rem; overflow-wrap: anywhere; }
-.phone-session .phone-ready { padding: 18px 0; }
-.phone-session .phone-ready__btn { width: 100%; }
-.phone-session--playing { padding-top: 1rem; }
-.phone-session--playing .you { gap: 12px; padding: 12px 16px; box-shadow: none; }
-.phone-session--playing .you h1 { font-size: 1.1rem; overflow-wrap: anywhere; }
-.phone-session--playing .you .stub__muted { margin-top: 2px; font-size: 0.85rem; }
-.phone-session--playing .seat__badge--big { width: 2.5rem; height: 2.5rem; font-size: 1rem; }
-.phone-session--playing .game-frame { margin: 12px 0; }
-.phone-session--playing .game-frame--phone iframe { min-height: 0; }
-.phone-session__options { padding: 0 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.phone-session__options summary { min-height: 48px; padding: 14px 0; cursor: pointer; font-weight: 800; color: var(--text-muted); }
-.phone-session__options summary span { float: right; font-size: 0.85rem; font-weight: 600; letter-spacing: 0.08em; }
-.phone-session__options summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: var(--radius-sm); }
-.phone-session__options[open] { padding-bottom: 16px; }
-.phone-session__options h2 { margin-top: 0.5rem; }
 .phone-options-toggle { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border: 1px solid var(--border-strong); border-radius: 50%; color: var(--accent-ink); background: var(--surface-sunk); cursor: pointer; }
 .phone-game-options { width: min(440px, calc(100% - 24px)); max-height: min(88dvh, 850px); padding: 0; border: 1px solid var(--border-strong); border-radius: 24px; color: var(--text); background: var(--surface); box-shadow: var(--shadow-lift); overscroll-behavior: contain; }
 .phone-game-options::backdrop { background: #081c24aa; }
@@ -1651,7 +1624,6 @@
 .match-heading h1 { font-size: clamp(1.6rem, 4vw, 2.4rem); font-weight: 900; }
 .match-pill { background: var(--accent-soft); color: var(--accent-ink); padding: 8px 16px; border-radius: var(--radius-pill); font-weight: 800; }
 .game-frame iframe { border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
-.game-frame--phone iframe { box-shadow: none; border: 0; height: 1050px; }
 .game-frame__pause { border-radius: var(--radius-lg); }
 @media (max-width: 600px) { .host-lobby .stub__row { padding: 16px; justify-content: center; text-align: center; } .tennis-session { padding: 16px; } }
 
@@ -1664,18 +1636,14 @@ html:has(.phone-session), body:has(.phone-session) { overscroll-behavior-y: none
 .phone-reconnect-notice { display: grid; gap: 4px; margin: 10px 0; padding: 12px 16px; border-radius: 14px; background: var(--warn-soft); color: var(--warn-ink); font-size: .875rem; }
 .phone-reconnect-notice span { font-size: .95em; }
 
-.phone-session > .sport-switcher { margin: 0 0 16px; }
 .phone-session .sport-switcher label { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 800; }
 .phone-session .sport-switcher select { min-height: 44px; max-width: 68%; margin: 0; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 10px; font: inherit; color: var(--text); background: var(--surface); }
 .phone-session .sport-switcher .stub__muted { margin-top: 6px; font-size: .85rem; }
 
-.phone-session__name h1 { display: flex; align-items: center; gap: 8px; }
-.phone-session__name h1 svg { width: 28px; height: 28px; flex-shrink: 0; color: var(--accent-ink); }
 .phone-options-sport-icon { width: 36px; height: 36px; flex-shrink: 0; color: var(--accent-ink); }
 .phone-game-options header > div { flex: 1; }
 .phone-options-done { position: sticky; top: 0; z-index: 2; min-height: 58px; margin: 16px 0; font-size: 1.1rem; font-weight: 850; box-shadow: var(--shadow-sm); }
 .phone-join > .room-scan-button { width: 100%; margin: 18px 0 4px; }
-.phone-session__options > .room-scan-button { width: 100%; margin: 12px 0; }
 
 .phone-start-confirm{width:min(420px,calc(100vw - 32px));padding:28px;border:1px solid var(--border);border-radius:24px;background:var(--surface);color:var(--text);box-shadow:0 24px 80px #0006;}
 .phone-start-confirm::backdrop{background:#07141bc9;}

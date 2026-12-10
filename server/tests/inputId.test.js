@@ -83,6 +83,12 @@ test('HTTP bowling button controller sends a release without enabling motion or 
   elements.get('use-buttons').onclick();
   message({ type: 'wee:lobby-state', connected: true, paused: false, playing: true });
   message({ type: 'wee:bowling-state', currentPlayer: 1, canRoll: true, phase: 'ready' });
+  message({type: 'wee:open-controller-settings'});
+  expect(elements.get('play-panel').hidden).toBe(true);
+  elements.get('roll').onclick();
+  expect(messages.some(message => message.type === 'wee:player-roll')).toBe(false);
+  elements.get('back-to-play').onclick();
+  expect(messages.some(message => message.type === 'wee:controller-settings-closed')).toBe(true);
   elements.get('roll').onclick();
   expect(messages.find(message => message.type === 'wee:player-roll')).toMatchObject({
     event: { type: 'roll', id: expect.any(String), power: .7, aim: 0, spin: 0 },
