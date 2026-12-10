@@ -30,11 +30,43 @@ const profiles = process.env.WEE_SMOKE_PROFILES === '1';
       await phone.goto(base + '/join?code=' + code);
       await phone.getByLabel('Your playing name', {exact: true}).fill('Split test');
       await phone.getByRole('button', {name: 'Play', exact: true}).click();
+      const controllerElement = phone.locator(`iframe[title="${sport} phone controller"]`);
+      const controller = phone.frameLocator(`iframe[title="${sport} phone controller"]`);
+      const venue = sport === 'Tennis' ? 'court' : 'lane';
+      const selection = sport === 'Tennis' ? 'Skyline Rally' : 'Orbit Bowl';
+      await phone.getByRole('button', {name: 'Change ' + venue, exact: true}).click();
+      assert.ok(await controllerElement.isHidden());
+      await phone.getByRole('radio', {name: selection, exact: true}).check();
+      await tv.locator('.arena-preview figcaption').filter({hasText: selection}).waitFor();
+      await phone.getByRole('button', {name: 'Done', exact: true}).click();
+      await phone.getByRole('heading', {name: sport + ' lobby', exact: true}).waitFor();
+      const connectedAt = await controller.locator('body').evaluate(() => performance.timeOrigin);
       await phone.getByRole('button', {name: 'Start game', exact: true}).click();
       await phone.getByRole('button', {name: 'Start now', exact: true}).click();
-      const controller = phone.frameLocator(`iframe[title="${sport} phone controller"]`);
+      await tv.getByRole('heading', {name: 'Get ready to play!'}).waitFor();
+      await phone.getByRole('heading', {name: 'Your player', exact: true}).waitFor();
+      assert.ok(await controllerElement.isHidden());
+      assert.equal(await tv.locator('.game-countdown, .pregame-rules').count(), 0);
+      assert.equal(await phone.locator('.pregame-rules').count(), 0);
+      await phone.getByRole('button', {name: 'Ready', exact: true}).click();
+      await phone.getByRole('button', {name: sport === 'Tennis' ? 'Yes' : 'No', exact: true}).click();
+      if (sport === 'Tennis') {
+        for (let step = 1; step <= 3; step++) {
+          await phone.getByText(`Step ${step} of 3`, {exact: true}).waitFor();
+          await phone.getByRole('button', {name: 'Done', exact: true}).click();
+        }
+      }
+      for (const page of [tv, phone]) {
+        await page.locator('.pregame-rules').waitFor();
+        assert.match(await page.locator('.pregame-rules').innerText(), sport === 'Tennis' ? /two sets/i : /ten frames/i);
+      }
+      assert.equal(await tv.locator('.game-countdown, .game-session').count(), 0);
+      await phone.getByRole('button', {name: 'Ready to play', exact: true}).click();
+      await tv.locator('.game-countdown').waitFor();
       const game = tv.frameLocator(`iframe[title="${sport} game"]`);
       await game.locator('canvas').waitFor({timeout: 20000});
+      await controllerElement.waitFor();
+      assert.equal(await controller.locator('body').evaluate(() => performance.timeOrigin), connectedAt);
       if (sport === 'Bowling') {
         await controller.getByRole('button', {name: 'Roll', exact: true}).click();
         await controller.getByText('Watch the lane', {exact: true}).waitFor({timeout: 5000});
@@ -57,7 +89,7 @@ const profiles = process.env.WEE_SMOKE_PROFILES === '1';
         await frame.waitForFunction(() => window.__splitSwings.length === 1, null, {timeout: 10000});
         assert.equal(await frame.evaluate(() => window.__splitSwings[0].label), 'Forehand');
       }
-      console.log(`PASS ${sport}: card home, phone home, guest join, automatic touch setup, start, authenticated input${recovery && sport === 'Bowling' ? ', TV checkpoint recovery' : ''}`);
+      console.log(`PASS ${sport}: guest join, avatars, tutorial choice, shared rules, final countdown and authenticated input${recovery && sport === 'Bowling' ? ', TV checkpoint recovery' : ''}`);
       await tvContext.close(); await phoneContext.close();
     }
     for (const path of ['/table-tennis.html', '/table-tennis-controller.html', '/island/homepage.webp']) {

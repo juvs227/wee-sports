@@ -24,11 +24,11 @@ body violations and full officiating remain outside this party-game simulation.
 Actual phone power is a game input, not a force measurement; calibration does
 not retrain the team's stroke classifier or lower its recognition thresholds.
 
-## Both views in solo play
+## Solo and two-player views
 
-Solo tennis now shows your camera and the bot's camera by default, matching the
-requested base-game behavior. The checkbox **Show my view and the bot’s view**
-lets you use one camera if preferred. Two human seats continue to use both views.
+Solo tennis fills the TV with the camera behind your player. Two human players
+each get half the screen. In the standalone game, **Play options & practice →
+Show my view and the bot’s view** lets you turn on the second camera.
 Practice is a solo tool and temporarily stops the bot from returning feeds.
 Choose the same playing hand on the practice panel and the phone controller.
 
@@ -54,7 +54,7 @@ mapping and source credits](sound.md).
 1. Restart your session with your usual command and reload both the TV and phone
    so all pages use the updated protocol. For a built session, rebuild it first.
 2. On the TV, start solo tennis. Confirm
-   countdown pips, a single Go, both camera views, and sound at actual contact.
+   countdown pips, a single Go, one full-width court view, and sound at actual contact.
 3. Calibrate the phone. Optionally tune six comfortable swings, then return to
    the controller. Check gentle/stronger strokes and both forehand/backhand.
 4. Open TV practice, match its hand to your phone and try alternating returns.

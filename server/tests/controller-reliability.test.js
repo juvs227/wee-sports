@@ -1,8 +1,47 @@
 import {afterEach, expect, test, vi} from 'vitest';
 import {createControllerSetupRelay} from '@client/lib/controllerSetupRelay.js';
 import {createWebMotionAdapter} from '@wee/src/controller/webMotionAdapter.js';
+import {createMotionSDK} from '@wee/src/controller/motionSDK.js';
 
 afterEach(() => vi.useRealTimers());
+
+test('switching back to motion reconfirms fresh readings and leaves tuning samples local', async () => {
+  vi.useFakeTimers();
+  const permission = vi.fn(async () => 'granted');
+  const target = Object.assign(new EventTarget(), {document: new EventTarget(), isSecureContext: true,
+    DeviceMotionEvent: {requestPermission: permission}});
+  const onReady = vi.fn(), onSample = vi.fn(), detector = {push: vi.fn()};
+  const sdk = createMotionSDK({target, onReady, onSample, detector});
+  const readings = () => {
+    for (let i = 0; i < 16; i++) {
+      vi.advanceTimersByTime(16);
+      target.dispatchEvent(Object.assign(new Event('devicemotion'), {
+        rotationRate: {alpha: 0, beta: 0, gamma: 0}, accelerationIncludingGravity: {x: 0, y: 0, z: 9.8},
+      }));
+    }
+  };
+  try {
+    await sdk.start({reusePermission: true});
+    readings();
+    expect(permission).not.toHaveBeenCalled();
+    expect(onReady).toHaveBeenCalledTimes(1);
+    sdk.stop();
+    sdk.pause();
+    detector.push.mockClear();
+    onSample.mockClear();
+    await sdk.start();
+    readings();
+    expect(permission).toHaveBeenCalledTimes(1);
+    expect(onReady).toHaveBeenCalledTimes(2);
+    expect(onSample).toHaveBeenCalled();
+    expect(detector.push).not.toHaveBeenCalled();
+    sdk.resume();
+    readings();
+    expect(detector.push).toHaveBeenCalled();
+  } finally {
+    sdk.dispose();
+  }
+});
 function relayFixture() {
   vi.useFakeTimers();
   const request = vi.fn(async () => ({ok: true}));

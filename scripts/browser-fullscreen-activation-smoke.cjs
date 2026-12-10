@@ -42,6 +42,9 @@ const base=process.env.WEE_SMOKE_URL || 'http://127.0.0.1:5262';
     await tv.waitForTimeout(6200);
     await phone.getByRole('button',{name:'Start game',exact:true}).click();
     await phone.getByRole('button',{name:'Start now',exact:true}).click();
+    await phone.getByRole('button',{name:'Ready',exact:true}).click();
+    await phone.getByRole('button',{name:'No',exact:true}).click();
+    await phone.getByRole('button',{name:'Ready to play',exact:true}).click();
     await tv.locator('.game-countdown').waitFor();
     await tv.waitForFunction(()=>window.__fullscreenAttempts.some(attempt=>attempt.error));
     const automatic=await tv.evaluate(async()=>{
@@ -62,18 +65,20 @@ const base=process.env.WEE_SMOKE_URL || 'http://127.0.0.1:5262';
     await tv.locator('iframe[title="Tennis game"]').waitFor();
     const frame=await tv.locator('iframe').elementHandle();
     const game=await frame.contentFrame();
-    await game.evaluate(()=>{document.body.tabIndex=-1;document.body.focus();});
-    await tv.keyboard.press('Enter');
+    const fullScreen=tv.getByRole('button',{name:'Full screen',exact:true});
+    const minimize=tv.getByRole('button',{name:'Minimize',exact:true});
+    await fullScreen.press('Enter');
     await tv.waitForFunction(()=>Boolean(document.fullscreenElement));
     const local=await tv.evaluate(()=>window.__fullscreenAttempts.at(-1));
     assert.equal(local.active,true);assert.equal(local.entered,true);
     // Fullscreen's DOM promise resolves before the queued fullscreenchange
     // event. Wait for the real UI to observe entry before testing an exit.
-    await tv.getByRole('button',{name:'Exit full screen',exact:true,includeHidden:true}).waitFor({state:'attached'});
-    pass('A real TV Enter focused inside the game iframe completes fullscreen on the first press without opening Display');
+    await minimize.waitFor();
+    pass('The TV Full screen button enters native fullscreen on the first Enter press');
 
-    await tv.evaluate(()=>document.exitFullscreen());
+    await minimize.click();
     await tv.waitForFunction(()=>!document.fullscreenElement);
+    await fullScreen.waitFor();
     await tv.locator('.game-session:not(.game-session--immersive)').waitFor();
     await game.evaluate(()=>{document.body.tabIndex=-1;document.body.focus();});
     const before=await tv.evaluate(()=>window.__fullscreenAttempts.length);

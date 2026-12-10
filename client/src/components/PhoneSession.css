@@ -1,0 +1,65 @@
+.stub.phone-session {
+  width: 100%;
+  max-width: 30rem;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: max(.8rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+}
+
+.phone-session__navigation {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: clamp(.75rem, 2vh, 1.25rem);
+}
+
+.phone-session__navigation > span { font-size: .94rem; color: var(--text-muted); }
+.phone-session__navigation > span strong { color: var(--text); letter-spacing: .08em; }
+.phone-session__stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.phone-session__stage:focus { outline: none; }
+.phone-session__screen-heading { flex: none; margin: 0 0 .6rem; }
+.phone-session__screen-heading p { color: var(--text-muted); margin-top: .2rem; font-weight: 650; }
+
+/* Size the controller to the available screen. Its settings and short-screen
+   controls scroll inside the same document that owns the sensor permission. */
+.phone-session[data-controller-visible='true'] { height: 100dvh; }
+.phone-session__controller:not([hidden]), .phone-session__controller .game-frame--phone {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.phone-session__controller .game-frame--phone { margin: 0; }
+.phone-session__controller .game-frame--phone iframe {
+  flex: 1;
+  height: 100%;
+  min-height: 5rem;
+  width: 100%;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+}
+
+.phone-session .phone-game-options__room {
+  display: grid;
+  gap: .75rem;
+  padding-top: .9rem;
+  border-top: 1px solid var(--border);
+}
+.phone-game-options__room > .btn, .phone-game-options__room .room-scan-button { width: 100%; }
+.phone-session__stage > :is(.phone-tutorial, .phone-vote, .pregame-rules) { margin-block: auto; padding-block: 1rem; }
+@media (max-height: 35rem) {
+  .phone-session__navigation { margin-bottom: .35rem; }
+  .phone-session__screen-heading .phone-screen-title { font-size: 1.4rem; }
+  .phone-session__screen-heading p { margin: 0; font-size: .85rem; }
+}

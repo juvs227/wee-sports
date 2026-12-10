@@ -5,12 +5,13 @@ import { createInputId } from '../../../src/network/inputId.js';
 import {createControllerSetupRelay} from '../lib/controllerSetupRelay.js';
 import {browserDiagnostics, DIAGNOSTICS_PROBE} from '../../../shared/diagnostics.js';
 import {createDirectInput} from '../lib/directInput.js';
+import {isTennisArena} from '../../../shared/tennisArenas.js';
 
 const NO_PLAYERS = [];
 /** Authenticated bridge between the lobby and an isolated WebGL game/controller.
  * Owns input delivery, lifecycle gating, checkpoint recovery, and feedback.
  */
-export function GameFrame({ code, controller = false, controllerIntent = null, onControllerMode, player = 1, players = NO_PLAYERS, sport = 'tennis', gameId, gameState, generation = 0, hostEpoch = 1, matchRound = 0, playing = true, paused = false, manuallyPaused = false, showPause = paused, pauseMessage, phase = null, tutorialStep = null, tutorialMove = null, onTutorialAttempt, onAudio, onPauseToggle, onSwing }) {
+export function GameFrame({ code, controller = false, controllerIntent = null, onControllerMode, controllerSettingsOpen = false, onControllerSettingsClose, player = 1, players = NO_PLAYERS, sport = 'tennis', tennisArena, bowlingArena, gameId, gameState, generation = 0, hostEpoch = 1, matchRound = 0, playing = true, paused = false, manuallyPaused = false, showPause = paused, pauseMessage, phase = null, tutorialStep = null, tutorialMove = null, onTutorialAttempt, onAudio, onPauseToggle, onSwing }) {
   const frame = useRef(null);
   const diagnosticScope = `bridge.${controller ? 'phone' : 'tv'}.${sport}`;
   const diagnosticRef = useRef(null);
@@ -35,7 +36,6 @@ export function GameFrame({ code, controller = false, controllerIntent = null, o
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [height, setHeight] = useState(1050);
   const connection = useConnection();
   const directInput = useRef(null), directHandlers = useRef({});
   const inputContext = useRef(null);
@@ -56,7 +56,12 @@ export function GameFrame({ code, controller = false, controllerIntent = null, o
   const room = `lobby-${code}`;
   // A sport change is a bridge message, not a controller navigation: keep the
   // phone’s sensor permission and verified setup alive for the next game.
-  const src = `/${controller ? ('controller') : (sport === 'bowling' ? 'bowling' : 'game')}.html?room=${encodeURIComponent(room)}&lobby=${code}&player=${player}${controller ? '' : `&sport=${sport}`}${diagnostics.enabled ? '&diagnostics=1' : ''}`;
+  const page = controller ? 'controller' : sport === 'bowling' ? 'bowling' : 'game';
+  const query = new URLSearchParams({room, lobby: code, player});
+  if (!controller) query.set('sport', sport);
+  if (!controller && sport === 'tennis' && isTennisArena(tennisArena)) query.set('arena', tennisArena);
+  if (diagnostics.enabled) query.set('diagnostics', '1');
+  const src = `/${page}.html?${query}`;
   useEffect(() => {
     if (!playing || paused || connection !== 'online' || !gameId || !['tennis'].includes(sport)) return;
     let peer = null, disposed = false;
@@ -109,7 +114,9 @@ export function GameFrame({ code, controller = false, controllerIntent = null, o
     // tutorial names the move this phone is learning, so the controller can watch for it.
     const tutorial = controller && phase === PHASES.TUTORIAL && Number.isInteger(tutorialStep) && tutorialMove
       ? { step: tutorialStep, move: tutorialMove } : null;
-    post({ type: 'wee:lobby-state', paused: paused || connection !== 'online' || (!controller && recovering.current), manuallyPaused, connected: connection === 'online', players, playing, sport, gameId, generation, inputGeneration: generation, hostEpoch, phase, tutorial });
+    post({ type: 'wee:lobby-state', paused: paused || connection !== 'online' || (!controller && recovering.current), manuallyPaused, connected: connection === 'online', players, playing, sport, gameId, generation, inputGeneration: generation, hostEpoch, phase, tutorial,
+      ...(controller ? {settingsInMenu: Boolean(onControllerSettingsClose)} : {}),
+      ...(!controller && sport === 'bowling' ? {bowlingArena} : {}) });
     if (controller && controllerIntent) post({type:'wee:controller-intent', ...controllerIntent});
     if (controller && sport === 'bowling') post({ type: 'wee:bowling-state', ...gameState,
       canRoll: playing && !paused && connection === 'online' && gameState?.phase === 'ready' && gameState.currentPlayer === player });
@@ -291,18 +298,8 @@ export function GameFrame({ code, controller = false, controllerIntent = null, o
         onTutorialAttempt?.({ step: data.step, detected: data.detected, matched: data.matched });
       } else if (controller && data?.type === 'wee:controller-mode' && ['motion', 'touch'].includes(data.mode)) {
         onControllerMode?.(data.mode);
-      } else if (controller && data?.type === 'wee:controller-focus' &&
-          Number.isFinite(data.offset) && data.offset >= 0 && data.offset <= 2200) {
-        const currentFrame = frame.current;
-        const lifecycle = setupLifecycle.current;
-        // ResizeObserver posts the new iframe height after the control changes.
-        // Wait for that layout before positioning its action in the phone view.
-        window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
-          if (frame.current !== currentFrame || setupLifecycle.current !== lifecycle) return;
-          window.scrollTo({top: window.scrollY + currentFrame.getBoundingClientRect().top + data.offset - 16, behavior: 'instant'});
-        }));
-      } else if (controller && data?.type === 'wee:controller-height' && Number.isFinite(data.height)) {
-        setHeight(Math.max(400, Math.min(2200, data.height)));
+      } else if (controller && data?.type === 'wee:controller-settings-closed') {
+        onControllerSettingsClose?.();
       }
     };
     const swing = (event, ack) => {
@@ -382,14 +379,18 @@ export function GameFrame({ code, controller = false, controllerIntent = null, o
       socket.off(EVENTS.GAME_HIT, hit);
       socket.off(EVENTS.GAME_STROKE_RESULT, strokeResult);
     };
-  }, [paused, manuallyPaused, connection, src, controller, controllerIntent, onControllerMode, attempt, players, playing, sport, gameId, gameState, generation, hostEpoch, matchRound, player, phase, tutorialStep, tutorialMove, onTutorialAttempt, onAudio, onPauseToggle, onSwing]);
+  }, [paused, manuallyPaused, connection, src, controller, controllerIntent, onControllerMode, onControllerSettingsClose, attempt, players, playing, sport, bowlingArena, gameId, gameState, generation, hostEpoch, matchRound, player, phase, tutorialStep, tutorialMove, onTutorialAttempt, onAudio, onPauseToggle, onSwing]);
+  useEffect(() => {
+    if (!controller || loading || !onControllerSettingsClose) return;
+    const type = controllerSettingsOpen ? 'wee:open-controller-settings' : 'wee:close-controller-settings';
+    frame.current?.contentWindow?.postMessage({type}, window.location.origin);
+  }, [controller, loading, controllerSettingsOpen, onControllerSettingsClose]);
   return (
     <div className={`game-frame ${controller ? 'game-frame--phone' : ''}`}>
       {loading ? <p role="status">{failed ? 'Taking too long to load.' : `Loading ${controller ? 'controller' : sport}…`}
         {failed ? <button type="button" className="btn btn--ghost" onClick={() => setAttempt(value => value + 1)}>Retry loading</button> : null}</p> : null}
       {!controller && saveIssue ? <p className="game-save-issue" role="alert">{saveIssue}</p> : null}
       <iframe key={attempt} ref={frame} src={src} title={`${sport === 'bowling' ? 'Bowling' : ('Tennis')} ${controller ? 'phone controller' : 'game'}`}
-        style={controller ? { height } : undefined}
         allow={controller ? 'accelerometer; gyroscope; screen-wake-lock' : undefined} onLoad={publishState} />
       {showPause ? <div className="game-frame__pause" role="status">{pauseMessage || 'Match paused. Reconnect and finish controller setup to continue.'}</div> : null}
     </div>

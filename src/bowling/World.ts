@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import {buildBowlingVenue} from './scenery/venues';
+import {DEFAULT_BOWLING_ARENA, type BowlingArenaId} from '../../shared/bowlingArenas.js';
 import {BowlingMatch, BowlingMatchCheckpoint, BowlingPlayer, BowlingState} from './match';
 import {createBall, type BallController} from './ball';
-import {BowlingPhysics, LANE, PIN_COM, pinSpot, RollControls, RollSettlement, SettledPin, validRoll} from './physics';
+import {BowlingPhysics, LANE, PIN_COM, RollControls, RollSettlement, SettledPin, validRoll} from './physics';
 import {createPlayer as createBowlingPlayer, type PlayerController} from './player';
 
 import { Line2 } from 'three/addons/lines/Line2.js';
@@ -68,6 +70,7 @@ export class BowlingWorld {
   constructor(
     private container: HTMLElement,
     players: BowlingPlayer[],
+    arenaId: BowlingArenaId = DEFAULT_BOWLING_ARENA,
   ) {
     this.players = players.map(player => ({ ...player }));
     this.match = new BowlingMatch(players);
@@ -79,7 +82,7 @@ export class BowlingWorld {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.25;
+    this.renderer.toneMappingExposure = arenaId === 'breakwater' ? 1.13 : 1.25;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -88,32 +91,16 @@ export class BowlingWorld {
       'Three-dimensional bowling lane and pins',
     );
     this.container.append(this.renderer.domElement);
-    this.scene.background = new THREE.Color('#203a32');
-    this.scene.fog = new THREE.Fog('#203a32', 25, 48);
-    this.scene.add(new THREE.HemisphereLight(0xfff8e8, 0x3c5147, 2.0));
-    const sun = new THREE.DirectionalLight(0xfff2d8, 2.7);
-    sun.position.set(-4, 8, 11);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, {
-      left: -3,
-      right: 3,
-      top: 12,
-      bottom: -12,
-      near: 0.1,
-      far: 30,
+    buildBowlingVenue(this.scene, arenaId, Math.min(this.renderer.capabilities.getMaxAnisotropy(), 8), () => {
+      if (!this.disposed && !this.running) this.render();
     });
-    sun.shadow.bias = -0.00015;
-    sun.target.position.set(0, 0, 11);
-    this.scene.add(sun, sun.target);
-    this.buildAlley();
     this.buildPins();
     this.buildBall();
     this.ball.visible = false;
     this.syncBallColor();
     this.syncPlayerModels(this.players);
     this.setActivePlayer(this.match.getState().currentPlayer);
-    const geometry = new LineGeometry();
+    const geometry = new LineGeometry().setPositions([0, 0, 0, 0, 0, 7]);
     const material = new LineMaterial({
       color: 0x496c25,
       linewidth: 4, // <-- Set your thickness here (in pixels)
@@ -128,6 +115,8 @@ export class BowlingWorld {
     material.resolution.set(window.innerWidth, window.innerHeight);
 
     this.aimLine = new Line2(geometry, material);
+    this.aimLine.position.set(0, 0.012, 0.35);
+    this.aimLine.computeLineDistances();
     this.scene.add(this.aimLine);
     const trailGeometry = new THREE.BufferGeometry();
     trailGeometry.setAttribute(
@@ -255,15 +244,8 @@ export class BowlingWorld {
   setAim(aim: number): void {
     if (!Number.isFinite(aim)) return;
     this.aim = THREE.MathUtils.clamp(aim, -1, 1);
-    this.aimLine?.geometry.dispose();
-    if (this.aimLine) {
-      this.aimLine.geometry = new LineGeometry();
-      this.aimLine.geometry.setFromPoints([
-        new THREE.Vector3(0, 0.012, 0.35),
-        new THREE.Vector3(-Math.tan(this.aim * 0.06) * 7, 0.012, 7.35),
-      ]);
-      this.aimLine.computeLineDistances();
-    }
+    // Rotate around the foul line. All preview packets share one GPU buffer.
+    this.aimLine.rotation.y = -this.aim * 0.06;
   }
 
   reset(players: BowlingPlayer[] = this.players): void {
@@ -306,6 +288,8 @@ export class BowlingWorld {
     const materials = new Set<THREE.Material>();
     const textures = new Set<THREE.Texture>();
     this.scene.traverse(object => {
+      if (object instanceof THREE.InstancedMesh) object.dispose();
+      if (object instanceof THREE.DirectionalLight) object.dispose();
       if (object instanceof THREE.Mesh || object instanceof THREE.Line) {
         geometries.add(object.geometry);
         for (const material of Array.isArray(object.material)
@@ -317,6 +301,7 @@ export class BowlingWorld {
         }
       }
     });
+    this.scene.environment?.dispose();
     textures.forEach(texture => texture.dispose());
     geometries.forEach(geometry => geometry.dispose());
     materials.forEach(material => material.dispose());
@@ -531,247 +516,6 @@ export class BowlingWorld {
       if (id === player) model.holdBall();
       else model.releaseBall();
     });
-  }
-
-  private mesh(
-    geometry: THREE.BufferGeometry,
-    material: THREE.Material,
-    x: number,
-    y: number,
-    z: number,
-  ): THREE.Mesh {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(x, y, z);
-    mesh.receiveShadow = true;
-    this.scene.add(mesh);
-    return mesh;
-  }
-
-  private woodTexture(): THREE.CanvasTexture {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 2048;
-    const context = canvas.getContext('2d')!;
-    context.fillStyle = '#cfaa70';
-    context.fillRect(0, 0, 512, 2048);
-    for (let board = 0; board < 39; board++) {
-      const x = (board * 512) / 39;
-      const tone = 64 + ((board * 17) % 13);
-      context.fillStyle = `hsl(35, 49%, ${tone}%)`;
-      context.fillRect(x, 0, 512 / 39 - 0.6, 2048);
-      for (let grain = 0; grain < 4; grain++) {
-        context.strokeStyle = '#754b2825';
-        context.lineWidth = 0.4;
-        context.beginPath();
-        context.moveTo(x + grain * 2.9 + 1.5, 0);
-        context.bezierCurveTo(
-          x + grain * 2.9 + 2.5,
-          512,
-          x + grain * 2.9,
-          1536,
-          x + grain * 2.9 + 2,
-          2048,
-        );
-        context.stroke();
-      }
-      for (let joint = 0; joint < 6; joint++) {
-        context.fillStyle = '#754b2835';
-        context.fillRect(x, joint * 350 + ((board * 89) % 350), 512 / 39, 1);
-      }
-    }
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = Math.min(
-      this.renderer.capabilities.getMaxAnisotropy(),
-      8,
-    );
-    return texture;
-  }
-
-  private buildAlley(): void {
-    const wood = new THREE.MeshStandardMaterial({
-      map: this.woodTexture(),
-      roughness: 0.32,
-      metalness: 0.05,
-    });
-    const gutter = new THREE.MeshStandardMaterial({
-      color: '#344d43',
-      roughness: 0.45,
-      metalness: 0.3,
-    });
-    const trim = new THREE.MeshStandardMaterial({
-      color: '#f5f1e3',
-      roughness: 0.5,
-    });
-    const lime = new THREE.MeshStandardMaterial({
-      color: '#b2d568',
-      emissive: '#6b961d',
-      emissiveIntensity: 0.2,
-    });
-    this.mesh(
-      new THREE.BoxGeometry(18, 0.15, 34),
-      new THREE.MeshStandardMaterial({ color: '#344c40', roughness: 0.9 }),
-      0,
-      -0.475,
-      10,
-    );
-    for (const offset of [-3.2, -1.6, 0, 1.6, 3.2]) {
-      this.mesh(
-        new THREE.BoxGeometry(LANE.width, 0.2, LANE.deckEnd + 1.6),
-        wood,
-        offset,
-        -0.1,
-        (LANE.deckEnd - 1.6) / 2,
-      );
-      for (const side of [-1, 1]) {
-        this.mesh(
-          new THREE.BoxGeometry(LANE.gutterWidth, 0.06, LANE.deckEnd),
-          gutter,
-          offset + (side * (LANE.width + LANE.gutterWidth)) / 2,
-          -0.14,
-          LANE.deckEnd / 2,
-        );
-        this.mesh(
-          new THREE.BoxGeometry(0.045, 0.24, LANE.deckEnd),
-          trim,
-          offset + side * (LANE.width / 2 + LANE.gutterWidth + 0.025),
-          -0.04,
-          LANE.deckEnd / 2,
-        );
-        if (offset === 0)
-          this.mesh(
-            new THREE.BoxGeometry(0.016, 0.012, LANE.deckEnd),
-            lime,
-            side * (LANE.width / 2 + LANE.gutterWidth + 0.025),
-            0.086,
-            LANE.deckEnd / 2,
-          );
-      }
-    }
-    const dark = new THREE.MeshStandardMaterial({
-      color: '#263a32',
-      roughness: 0.75,
-    });
-    const wall = new THREE.MeshStandardMaterial({
-      color: '#3b5647',
-      roughness: 0.85,
-    });
-    const lamp = new THREE.MeshStandardMaterial({
-      color: '#fff3cf',
-      emissive: '#fff3cf',
-      emissiveIntensity: 1.8,
-      roughness: 0.3,
-    });
-    // A small clubhouse around the existing lanes, keeping the pins and the
-    // warm wood brightest rather than covering the game with new UI.
-    for (const side of [-1, 1]) {
-      this.mesh(new THREE.BoxGeometry(0.18, 4.5, 29), wall, side * 4.5, 1.7, 8);
-      this.mesh(
-        new THREE.BoxGeometry(0.025, 0.12, 27),
-        lime,
-        side * 4.39,
-        0.85,
-        8,
-      );
-      for (const z of [0, 5, 10, 15]) {
-        this.mesh(
-          new THREE.BoxGeometry(0.2, 3.8, 0.09),
-          dark,
-          side * 4.35,
-          1.5,
-          z,
-        );
-      }
-    }
-    this.mesh(new THREE.BoxGeometry(9.2, 0.16, 29), dark, 0, 4, 8);
-    for (const x of [-3.2, -1.6, 0, 1.6, 3.2]) {
-      this.mesh(new THREE.BoxGeometry(0.04, 0.025, 19.5), lamp, x, 3.9, 9);
-    }
-    this.mesh(new THREE.BoxGeometry(9, 2.5, 0.35), dark, 0, 1.0, 20.6);
-    this.mesh(new THREE.BoxGeometry(8.5, 0.13, 0.45), lime, 0, 2.3, 20.3);
-    this.mesh(new THREE.BoxGeometry(8.5, 0.5, 1.3), dark, 0, -0.37, 19.8);
-    const sign = document.createElement('canvas');
-    sign.width = 1024;
-    sign.height = 256;
-    const context = sign.getContext('2d')!;
-    context.fillStyle = '#263a32';
-    context.fillRect(0, 0, 1024, 256);
-    context.textAlign = 'center';
-    context.fillStyle = '#eff5e8';
-    context.font = '800 72px sans-serif';
-    context.fillText('WEE SPORTS', 512, 120);
-    context.fillStyle = '#bddf79';
-    context.font = '500 28px sans-serif';
-    context.fillText('THE CLUBHOUSE LANES', 512, 182);
-    const signTexture = new THREE.CanvasTexture(sign);
-    signTexture.colorSpace = THREE.SRGBColorSpace;
-    const signMesh = this.mesh(
-      new THREE.PlaneGeometry(4, 1),
-      new THREE.MeshBasicMaterial({ map: signTexture }),
-      0,
-      1.25,
-      20.39,
-    );
-    signMesh.rotation.y = Math.PI;
-    for (let lane = 0; lane < 5; lane++) {
-      const label = document.createElement('canvas');
-      label.width = 128;
-      label.height = 128;
-      const paint = label.getContext('2d')!;
-      paint.fillStyle = lane === 2 ? '#bedf7c' : '#47624e';
-      paint.beginPath();
-      paint.arc(64, 64, 53, 0, Math.PI * 2);
-      paint.fill();
-      paint.textAlign = 'center';
-      paint.textBaseline = 'middle';
-      paint.fillStyle = lane === 2 ? '#203a32' : '#f5f1e3';
-      paint.font = '800 64px sans-serif';
-      paint.fillText(String(lane + 1).padStart(2, '0'), 64, 68);
-      const map = new THREE.CanvasTexture(label);
-      map.colorSpace = THREE.SRGBColorSpace;
-      const number = this.mesh(
-        new THREE.PlaneGeometry(0.32, 0.32),
-        new THREE.MeshBasicMaterial({ map, transparent: true }),
-        (lane - 2) * 1.6,
-        0.33,
-        20.38,
-      );
-      number.rotation.y = Math.PI;
-    }
-    this.mesh(
-      new THREE.BoxGeometry(LANE.width, 0.004, 0.025),
-      dark,
-      0,
-      0.004,
-      0.02,
-    );
-    const arrowMaterial = new THREE.MeshBasicMaterial({ color: '#716038' });
-    for (let index = -3; index <= 3; index++) {
-      const shape = new THREE.Shape();
-      shape.moveTo(-0.019, 0);
-      shape.lineTo(0, 0.11);
-      shape.lineTo(0.019, 0);
-      shape.closePath();
-      const arrow = this.mesh(
-        new THREE.ShapeGeometry(shape),
-        arrowMaterial,
-        index * 0.127,
-        0.006,
-        4.2 + Math.abs(index) * 0.18,
-      );
-      arrow.rotation.x = -Math.PI / 2;
-    }
-    for (let id = 1; id <= 10; id++) {
-      const spot = pinSpot(id);
-      const mark = this.mesh(
-        new THREE.CircleGeometry(0.0285, 16),
-        arrowMaterial,
-        spot.x,
-        0.004,
-        spot.z,
-      );
-      mark.rotation.x = -Math.PI / 2;
-    }
   }
 
   private buildPins(): void {

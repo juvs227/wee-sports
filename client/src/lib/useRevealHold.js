@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PHASES } from '@wee/shared/protocol.js';
 
-/** How long the vote reveal stays up before the tutorial or game takes over. */
+/** How long the vote reveal stays up before the tutorial or rules take over. */
 export const REVEAL_MS = 3500;
 
 /**
@@ -17,7 +17,7 @@ export function useRevealHold(phase) {
   // flashes for a frame before the reveal.
   if (phase !== seen) {
     setSeen(phase);
-    setHolding(seen === PHASES.VOTE);
+    setHolding(seen === PHASES.VOTE && (phase === PHASES.TUTORIAL || phase === PHASES.RULES));
   }
 
   useEffect(() => {

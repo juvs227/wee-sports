@@ -33,16 +33,18 @@ export function createNet(): THREE.Group {
       }),
     ),
   );
-  const tape = Array.from({length: 51}, (_, index) => {
-    const x = -width + (2 * width * index) / 50;
-    return new THREE.Vector3(x, netHeightAt(x), 0);
-  });
-  group.add(
-    new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(tape),
-      new THREE.LineBasicMaterial({color: 0xffffff}),
-    ),
-  );
+  // Give the binding a physical width so its sag remains visible from both baselines.
+  const tape = new THREE.PlaneGeometry(2 * width, 0.065, 50, 1);
+  const edge = tape.getAttribute('position');
+  for (let index = 0; index < edge.count; index++) {
+    const x = edge.getX(index);
+    edge.setY(index, netHeightAt(x) - (edge.getY(index) < 0 ? 0.065 : 0));
+  }
+  const binding = new THREE.MeshBasicMaterial({color: 0xf6f1dd, side: THREE.DoubleSide});
+  group.add(new THREE.Mesh(tape, binding));
+  const strap = new THREE.Mesh(new THREE.BoxGeometry(0.048, netHeightAt(0), 0.025), binding);
+  strap.position.y = netHeightAt(0) / 2;
+  group.add(strap);
   for (const x of [-width, width]) {
     const post = new THREE.Mesh(
       new THREE.CylinderGeometry(0.045, 0.045, TENNIS_COURT.netPostHeight, 8),

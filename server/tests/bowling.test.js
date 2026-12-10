@@ -5,7 +5,7 @@ import { io } from 'socket.io-client';
 import { EVENTS, PROTOCOL_VERSION, PHASES, isRoll, isBowlingState } from '@wee/shared/protocol.js';
 import { createGameServer } from '@server/src/app.js';
 import { RoomStore } from '@server/src/RoomStore.js';
-import { finishAvatarScene } from './finishAvatarScene.js';
+import { finishPregame, finishPregameOnPhones } from './pregame.js';
 
 const v = PROTOCOL_VERSION;
 const roll = (id = 'delivery-1', extra = {}) => ({ type: 'roll', id, power: .7, spin: .2, aim: -.1, ...extra });
@@ -20,16 +20,59 @@ function readyBowling(count = 4) {
       assert.equal(store.setReady(`p${index + 1}`, { ready: true }).ok, true);
     }
     store.startGame('p1');
-    clock.now += 5000;
-    assert.equal(store.finishCountdown(room.code).code, room.code);
-    // Everyone skips the tutorial so the game starts.
-    for (const index of seats.keys()) store.vote(`p${index + 1}`, { watch: false });
-    finishAvatarScene(store, room.code, seats.map((_, index) => `p${index + 1}`));
+    finishPregame(store, room.code, seats.map((_, index) => `p${index + 1}`), ms => { clock.now += ms; });
     assert.equal(store.lobby(room.code).phase, PHASES.GAME);
     return store.lobby(room.code).gameId;
   };
   return { store, room, seats, clock, start };
 }
+
+test('saved bowling games reopen in their arena, including legacy Clubhouse games', () => {
+  for (const [savedArena, expectedArena] of [[undefined, 'clubhouse'], ['breakwater', 'breakwater'], ['orbit', 'orbit']]) {
+    let now = 0;
+    const store = new RoomStore({now: () => now});
+    const settings = savedArena ? {aim: 0, arenaId: savedArena} : {aim: 0};
+    const state = {version: 1, boundary: 'settled', settings,
+      pins: [{id: 7, standing: true, position: [-0.45, 0.145, 19.08], quaternion: [0, 0, 0, 1]}],
+      match: {version: 1, players: [{player: 1, name: 'Maya'}], deliveries: [[7]]}};
+    const room = store.createRecovery('tv', {matchId: 'saved'}, {sport: 'bowling', participantProfileId: 'owner', participantName: 'Maya', state});
+    assert.equal(room.bowlingArena, expectedArena);
+    const seat = store.join('p1', {v, code: room.code, name: 'Maya'}, 'owner');
+    assert.equal(seat.bowlingArenaLocked, true);
+    assert.equal(store.setArena('p1', {code: room.code, generation: seat.inputGeneration, arenaId: 'clubhouse'}).error, 'arena-locked');
+    store.disconnect('p1');
+    const resumed = store.resume('new-phone', {v, code: room.code, role: 'player', token: seat.token}, 'owner');
+    assert.equal(resumed.bowlingArena, expectedArena);
+    assert.equal(resumed.bowlingArenaLocked, true);
+    store.setSetup('new-phone', {setup: 'buttons'});
+    store.setReady('new-phone', {ready: true});
+    store.startGame('new-phone');
+    now += 5000;
+    store.finishCountdown(room.code);
+    const game = store.lobby(room.code);
+    assert.deepEqual(store.recovery('tv', game).checkpoint.payload, state);
+    store.returnToLobby('tv', {gameId: game.gameId});
+    store.resolveMatch('tv', {gameId: game.gameId, choice: 'new'});
+    assert.equal(store.lobby(room.code).bowlingArenaLocked, false);
+  }
+});
+
+test('sport switches and leadership changes use the current lobby and bowling selection', () => {
+  const {store, room: {code}} = readyBowling(2);
+  const choose = (socket, arenaId) => store.setArena(socket, {code, generation: store.lobby(code).inputGeneration, arenaId});
+  assert.equal(choose('p1', 'orbit').ok, true);
+  store.remove('p1');
+  assert.equal(choose('p2', 'clubhouse').ok, true);
+  assert.equal(store.switchSport('tv', {gameId: null, sport: 'tennis'}).ok, true);
+  assert.equal(store.lobby(code).bowlingArena, undefined);
+  assert.equal(store.lobby(code).tennisArena, 'park');
+  assert.equal(choose('p2', 'orbit').error, 'bad-arena');
+  assert.equal(choose('p2', 'citrus').ok, true);
+  assert.equal(store.switchSport('tv', {gameId: null, sport: 'bowling'}).ok, true);
+  assert.equal(store.lobby(code).bowlingArena, 'breakwater');
+  assert.equal(store.lobby(code).tennisArena, undefined);
+  assert.equal(choose('p2', 'skyline').error, 'bad-arena');
+});
 
 test('bowling supports setup for all four seats and requires each controller before ready', () => {
   const { store, room, start } = readyBowling();
@@ -195,10 +238,7 @@ async function socketFixture(t) {
       assert.equal((await send(phone, EVENTS.PLAYER_READY, { ready: true })).ok, true);
     }
     await send(phones[0], EVENTS.PLAYER_START, {});
-    clock.now += 5000; store.finishCountdown(created.code);
-    // Everyone skips the tutorial so the game starts.
-    for (const phone of phones) assert.equal((await send(phone, EVENTS.TUTORIAL_VOTE, { watch: false })).ok, true);
-    for (const phone of phones) assert.equal((await send(phone, EVENTS.PLAYER_READY, { ready: true })).ok, true);
+    await finishPregameOnPhones(store, created.code, phones, ms => { clock.now += ms; });
     const gameId = store.lobby(created.code).gameId;
     const state = (currentPlayer = 1, phase = 'ready') => send(host, EVENTS.HOST_GAME_STATE, { gameId, phase, currentPlayer, frame: 1 });
     assert.equal((await state()).ok, true);

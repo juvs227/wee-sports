@@ -2,9 +2,8 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 
-import {createParkClub} from './components/parkClub';
-import {createNet} from './components/net';
-import {createCourt} from './components/court';
+import {buildTennisVenue} from './components/scenery/venues';
+import type {TennisArenaId} from '../../shared/tennisArenas.js';
 import {createPlayer, type PlayerController} from './components/player';
 import {createBall} from './components/ball';
 
@@ -48,7 +47,7 @@ export class World {
   private readonly shotTargetMarker: THREE.Mesh;
   private readonly gameLogic: GameLogic;
   private readonly worldCamera: WorldCamera;
-  private readonly parkClub = createParkClub();
+  private readonly disposeVenue: () => void;
   private clock = new THREE.Clock();
   private animationFrameId: number | null = null;
   private currentPlayer2Color = 0xef4444;
@@ -104,10 +103,8 @@ export class World {
     if (player2Color !== undefined) this.player2.setRacketColor(player2Color);
   }
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, arenaId: TennisArenaId = 'park') {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xc4d9d3);
-    this.scene.fog = new THREE.Fog(0xc4d9d3, 45, 110);
 
     this.worldCamera = new WorldCamera();
     this.camera = this.worldCamera.primary;
@@ -126,28 +123,7 @@ export class World {
     this.controls.enableDamping = true;
     this.controls.target.set(0, 0, 1);
 
-    const ambientLight = new THREE.HemisphereLight(0xffffff, 0x445547, 2.3);
-    this.scene.add(ambientLight);
-
-    const dirLight = new THREE.DirectionalLight(0xfff4db, 2.4);
-    dirLight.position.set(-14, 25, 12);
-    dirLight.castShadow = true;
-    dirLight.shadow.mapSize.set(1024, 1024);
-    Object.assign(dirLight.shadow.camera, {
-      left: -18,
-      right: 18,
-      top: 22,
-      bottom: -22,
-      near: 1,
-      far: 70,
-    });
-    dirLight.shadow.camera.updateProjectionMatrix();
-    dirLight.shadow.normalBias = 0.03;
-    this.scene.add(dirLight);
-
-    this.scene.add(this.parkClub.group);
-    this.scene.add(createNet());
-    this.scene.add(createCourt());
+    this.disposeVenue = buildTennisVenue(this.scene, arenaId, this.renderer.capabilities.getMaxAnisotropy());
 
     this.player1 = createPlayer(0, 0.25, 10, 0x3b82f6, {
       minX: COURT_MIN_X,
@@ -320,7 +296,7 @@ export class World {
 
   public dispose(): void {
     this.stop();
-    this.parkClub.dispose();
+    this.disposeVenue();
     this.shotTargetMarker.geometry.dispose();
     (this.shotTargetMarker.material as THREE.Material).dispose();
     this.shotTargetMarker.removeFromParent();

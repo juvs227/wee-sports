@@ -1,6 +1,7 @@
 import {expect, test, vi} from 'vitest';
 import {createBowlingAimController, createBowlingAimFilter, createBowlingAimStream} from '@wee/src/controller/bowlingAim.js';
 import {bowlingTiltAim} from '@wee/src/controller/motionGestures.js';
+import {createMotionSDK} from '@wee/src/controller/motionSDK.js';
 
 test('the actual aim tracker follows the same gradual tilt at 30, 60 and 100 Hz', () => {
   const results = [30, 60, 100].map(rate => {
@@ -57,8 +58,43 @@ test('stationary aim refreshes without a per-sensor packet flood', () => {
   expect(send).toHaveBeenCalledTimes(6);
 });
 
+test('the committed touch position is sent immediately and only once inside the sensor interval', () => {
+  const send = vi.fn();
+  const stream = createBowlingAimStream(send);
+  stream.publish(.2, false, 0, true);
+  stream.publish(.25, false, 4, true);
+  expect(send).toHaveBeenCalledTimes(1);
+  stream.publish(.25, false, 5, true, true);
+  stream.publish(.25, false, 6, true, true);
+  stream.publish(.3, false, 7, false, true);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.lastCall[0]).toEqual({aim: .25, locked: false, sequence: 2});
+});
+
 const tiltedGravity = degrees => ({x: -Math.sin(degrees * Math.PI / 180) * 9.80665,
   y: 0, z: Math.cos(degrees * Math.PI / 180) * 9.80665});
+
+test('the phone SDK keeps tilt responsive when only total acceleration is available', async () => {
+  vi.useFakeTimers();
+  const target = Object.assign(new EventTarget(), {document: new EventTarget(), isSecureContext: true, DeviceMotionEvent: {}});
+  const controller = createBowlingAimController();
+  let aim;
+  const sdk = createMotionSDK({target, onSample(sample) {aim = controller.push(sample);}});
+  const tilt = angle => target.dispatchEvent(Object.assign(new Event('devicemotion'), {
+    acceleration: null, accelerationIncludingGravity: tiltedGravity(angle),
+    rotationRate: {alpha: 0, beta: 0, gamma: 0},
+  }));
+  try {
+    await sdk.start();
+    for (let i = 0; i < 16; i++) {vi.advanceTimersByTime(16); tilt(0);}
+    expect(aim).toBe(0);
+    vi.advanceTimersByTime(16); tilt(24);
+    expect(aim).toBeGreaterThan(.4);
+  } finally {
+    sdk.dispose();
+    vi.useRealTimers();
+  }
+});
 
 test('quick side tilt follows every gyro sample between 30Hz gravity updates without a frozen first half', () => {
   const controller = createBowlingAimController();

@@ -4,17 +4,8 @@
 }
 
 .home--polished .hero__lede {
-  max-width: 36ch;
+  max-width: 56ch;
   line-height: 1.6;
-}
-
-.home--polished .join-card {
-  border-color: var(--border-strong);
-  box-shadow: 0 2px 4px rgb(24 39 56 / 0.04), 0 12px 30px rgb(10 100 153 / 0.07);
-}
-
-.home--polished .join-card__title {
-  color: var(--accent-ink);
 }
 
 .home--polished .section-head__sub {

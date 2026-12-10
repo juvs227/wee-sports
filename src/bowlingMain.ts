@@ -5,6 +5,7 @@ import {
   frameMarks,
 } from './bowling/scoreboard';
 import {isGameCommand} from '../shared/protocol.js';
+import {BOWLING_ARENAS, DEFAULT_BOWLING_ARENA, isBowlingArena, type BowlingArenaId} from '../shared/bowlingArenas.js';
 import {createSportsAudio} from './audio/sportsAudio';
 import {shouldTogglePause} from './network/pauseShortcut.js';
 import '../client/src/styles/tokens.css';
@@ -100,6 +101,10 @@ function render(state: BowlingState): void {
   if (paused || state.phase === 'rolling' || !state.lastRoll) clearCallout();
   if (state.phase !== 'rolling') audioEvent('roll-end');
   const player = state.players.find(p => p.player === state.currentPlayer);
+  const counter = el('frame-counter');
+  const frameText = `Frame [${state.frame}/10]`;
+  if (counter.textContent !== frameText) counter.textContent = frameText;
+  counter.hidden = false;
   el('frame-label').textContent = state.complete
     ? 'Final · 10 frames'
     : `Frame ${state.frame} / 10 · Ball ${state.ball}`;
@@ -243,11 +248,13 @@ function render(state: BowlingState): void {
   });
   publishCheckpoint();
 }
-function create(players: Array<{player: number; name: string; color?: string; ballColor?: string}>): void {
+function create(players: Array<{player: number; name: string; color?: string; ballColor?: string}>, arenaId: BowlingArenaId): void {
   callouts.reset();
   complete = false;
   clearCallout();
-  world = new BowlingWorld(el('lane'), players);
+  const lane = el('lane');
+  world = new BowlingWorld(lane, players, arenaId);
+  lane.setAttribute('aria-label', `Bowling lane at ${BOWLING_ARENAS.find(arena => arena.id === arenaId)!.name}`);
   world.onState = render;
   world.onSoundEvent = event => {
     if (!paused || event === 'roll-end') audioEvent(event);
@@ -327,8 +334,9 @@ function receive(event: MessageEvent): void {
       delivered.clear();
       commands.clear();
       try {
-        create(players);
+        create(players, isBowlingArena(data.bowlingArena) ? data.bowlingArena : 'clubhouse');
       } catch (error) {
+        el('frame-counter').hidden = true;
         el('frame-label').textContent = 'Lane unavailable';
         el('roll-status').textContent =
           'Enable hardware acceleration, then reload the TV page.';
@@ -460,7 +468,8 @@ window.addEventListener('message', receive);
 window.addEventListener('keydown', pauseShortcut);
 try {
   if (!embedded) {
-    create([{player: 1, name: 'Player 1'}]);
+    const arena = new URLSearchParams(location.search).get('arena');
+    create([{player: 1, name: 'Player 1'}], isBowlingArena(arena) ? arena : DEFAULT_BOWLING_ARENA);
     el('local-controls').hidden = false;
     el('help').textContent =
       'Aim, choose your curve and power, then roll. X = strike · / = spare · ten frames to make your mark.';

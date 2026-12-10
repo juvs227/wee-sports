@@ -18,6 +18,8 @@ import {checkpoint as validateCheckpoint, validateRoomCheckpoint} from '../profi
  */
 
 import {negotiateControllerCapabilities, supportsSport} from '../../shared/controllerCapabilities.js';
+import {SPORT_ARENAS} from '../../shared/sportArenas.js';
+import {withDefaultPlayerColors} from '../../shared/playerColors.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import {CODE_ALPHABET, CODE_LENGTH, COUNTDOWN_SECONDS, ERRORS, MAX_PLAYERS, NAME_MAX, OPEN_SPORTS, PHASES, PICKS, PROTOCOL_VERSION, READY_AT_PLAYERS, RECONNECT_MS, TUTORIAL_MOVES, VOTE_SECONDS, cleanName, hasTutorial, isRoomCode, isSwing, isRoll, isGameHit, isTennisState, isBowlingState, isAim, isStrokeResult, isController, isGameCommand, isGameOptions, playerCapacity} from '../../shared/protocol.js';
@@ -25,7 +27,11 @@ import {CODE_ALPHABET, CODE_LENGTH, COUNTDOWN_SECONDS, ERRORS, MAX_PLAYERS, NAME
 const MAX_CODE_ATTEMPTS = 50;
 const COUNTDOWN_MS = COUNTDOWN_SECONDS * 1000;
 const VOTE_MS = VOTE_SECONDS * 1000;
-const PLAYER_COLORS = ['#3b82f6', '#ef4444', '#2b9a66', '#e0a100'];
+const AIM_INTERVAL_MS = 12;
+
+function arenaLocked(room) {
+  return room.phase !== PHASES.READY || Boolean(room.savedMatch || room.recoverySource?.payload);
+}
 
 function colorField(sport, target) {
   const resolvedTarget = target ?? (sport === 'bowling' ? 'ball' : 'player');
@@ -36,10 +42,9 @@ function colorField(sport, target) {
 }
 
 const BEFORE_PLAY = new Set([PHASES.LOBBY, PHASES.READY]);
-/** After the countdown and before the game: the vote and the tutorial. */
-const PREGAME = new Set([PHASES.VOTE, PHASES.TUTORIAL, PHASES.AVATARS]);
+const PREGAME = new Set([PHASES.AVATARS, PHASES.VOTE, PHASES.TUTORIAL, PHASES.RULES]);
 /** Phases where a controller without setup pauses everyone. */
-const NEEDS_SETUP = new Set([PHASES.VOTE, PHASES.TUTORIAL, PHASES.GAME]);
+const NEEDS_SETUP = new Set([PHASES.VOTE, PHASES.TUTORIAL, PHASES.RULES, PHASES.GAME]);
 
 export function randomCode(random = Math.random) {
   let code = '';
@@ -108,6 +113,7 @@ export class RoomStore {
     if (!code) return { ok: false, error: ERRORS.SERVER_BUSY };
 
     this.#rooms.set(code, { code, sport, hostId, phase: PHASES.LOBBY, players: new Map(), deadline: null, pausedAt: null, manuallyPaused: false,
+      arenaId: SPORT_ARENAS[sport]?.defaultId ?? null,
       gameId: null, matchRound: 0, inputGeneration: 0, hostEpoch: 1, profileBindings: new Map(), streams: new Map(), actionResults: new Map(), checkpoint: null, gameState: null, pendingRoll: null, seenRolls: new Set(),
       seenHits: new Set(), lastHitAt: new Map(), pendingStrokes: new Map(), soundMuted: null,
       gameOptions: null, seenCommands: new Set(), pendingGameCommand: null, vote: null, tutorial: null });
@@ -145,33 +151,32 @@ export class RoomStore {
     const unique = this.#uniqueName(room, cleaned);
     const memberId = this.#addSession(playerId, code, 'player');
     this.#members.get(memberId).capabilities = negotiation.capabilities;
-    room.players.set(memberId, {
+    room.players.set(memberId, withDefaultPlayerColors({
       slot,
       name: unique,
       ready: false,
       setup: null,
-      color: PLAYER_COLORS[slot],
-      racketColor: PLAYER_COLORS[slot],
-      ballColor: PLAYER_COLORS[slot],
       handedness: 'right',
-    });
+    }));
     room.savedMatch = null; // A different roster must start its own match.
     // Existing phones have already confirmed Play; a new guest only readies their own seat.
     if (room.phase !== PHASES.READY) this.#resetReady(room);
     return this.#sessionView(memberId);
   }
 
-  /**
-   * Ready or not ready, during the ready check and the countdown. The leader
-   * starts once everyone is ready; anyone un-readying during the countdown
-   * cancels it. The result says whether the countdown was cancelled.
-   */
+  /** Roster, avatar and rules confirmations are independent readiness checks. */
   setReady(playerId, payload) {
     playerId = this.#sockets.get(playerId);
     const member = this.#members.get(playerId);
     if (member?.role !== 'player') return { ok: false, error: ERRORS.NOT_PLAYER };
     const room = this.#rooms.get(member.code);
-    if (room?.phase !== PHASES.READY && room?.phase !== PHASES.COUNTDOWN && room?.phase !== PHASES.AVATARS) {
+    if (![PHASES.READY, PHASES.AVATARS, PHASES.RULES, PHASES.COUNTDOWN].includes(room?.phase)) {
+      return { ok: false, error: ERRORS.NO_READY_CHECK };
+    }
+    // An earlier Ready tap must never count as reading the rules of this match.
+    const scoped = payload?.phase !== undefined || payload?.gameId !== undefined;
+    if ((scoped || room.phase === PHASES.RULES) &&
+        (payload?.phase !== room.phase || payload?.gameId !== room.gameId)) {
       return { ok: false, error: ERRORS.NO_READY_CHECK };
     }
     if (room.pausedAt !== null) return { ok: false, error: ERRORS.PAUSED };
@@ -182,28 +187,26 @@ export class RoomStore {
     const player = room.players.get(playerId);
     if (ready && isController(room.sport, player.slot) && !player.setup) return { ok: false, error: 'setup-required' };
     player.ready = ready;
-    if (ready) player.skipTutorial = payload.skipTutorial === true;
+    if (ready && room.phase === PHASES.AVATARS) player.skipTutorial = payload.skipTutorial === true;
 
     if (room.phase === PHASES.COUNTDOWN && !ready) {
       // Everyone else stays ready; the leader confirms a fresh start.
       room.phase = PHASES.READY;
+      room.vote = null;
       room.deadline = null;
       room.gameId = null;
       room.inputGeneration++;
       return { ok: true, code: room.code, countdownCancelled: true };
     }
-    if (room.phase === PHASES.AVATARS && [...room.players.values()].every((seat) => seat.ready)) {
+    if (!ready || ![PHASES.AVATARS, PHASES.RULES].includes(room.phase) ||
+        ![...room.players.values()].every(seat => seat.ready)) return { ok: true, code: room.code };
+    if (room.phase === PHASES.AVATARS) {
       this.#clearReady(room);
-      // Phones that skipped the vote at setup can vote once everyone confirms a color.
-      if (!room.vote && hasTutorial(room.sport) && [...room.players.values()].some((seat) => !seat.skipTutorial)) {
-        this.#openVote(room, PHASES.GAME);
-        return { ok: true, code: room.code };
-      }
-      room.phase = PHASES.GAME;
-      room.deadline = null;
-      return { ok: true, code: room.code, gameStarted: true };
+      if (hasTutorial(room.sport) && [...room.players.values()].some(seat => !seat.skipTutorial)) this.#openVote(room);
+      else room.phase = PHASES.RULES;
+      return { ok: true, code: room.code };
     }
-    return { ok: true, code: room.code };
+    return this.#startCountdown(room);
   }
 
   setPlayerColor(socketId, payload) {
@@ -236,16 +239,42 @@ export class RoomStore {
     return { ok: true, code: room.code };
   }
 
+  setArena(socketId, payload) {
+    const member = this.#members.get(this.#sockets.get(socketId));
+    const room = member && this.#rooms.get(member.code);
+    if (member?.role !== 'player' || room.players.get(member.id)?.slot !== this.#leaderSlot(room)) return {ok: false, error: 'not-game-leader'};
+    const arenas = SPORT_ARENAS[room.sport];
+    if (!arenas) return {ok: false, error: ERRORS.BAD_SPORT};
+    if (payload?.code !== room.code || payload.generation !== room.inputGeneration) return {ok: false, error: 'wrong-generation'};
+    if (!arenas.isValid(payload.arenaId)) return {ok: false, error: 'bad-arena'};
+    if (room.pausedAt !== null) return {ok: false, error: ERRORS.PAUSED};
+    if (arenaLocked(room)) return {ok: false, error: 'arena-locked'};
+    const changed = room.arenaId !== payload.arenaId;
+    room.arenaId = payload.arenaId;
+    return {ok: true, code: room.code, [arenas.field]: room.arenaId, changed};
+  }
+
   /** The current leader starts the joined roster; larger parties need no TV configuration. */
   startGame(socketId) {
     const member = this.#members.get(this.#sockets.get(socketId));
     const room = member && this.#rooms.get(member.code);
     if (member?.role !== 'player' || room?.players.get(member.id)?.slot !== this.#leaderSlot(room)) return {ok: false, error: 'not-game-leader'};
-    if (room.phase === PHASES.COUNTDOWN) return {ok: true, code: room.code};
+    if (PREGAME.has(room.phase) || room.phase === PHASES.COUNTDOWN) return {ok: true, code: room.code};
     if (room.phase !== PHASES.READY) return {ok: false, error: ERRORS.NO_READY_CHECK};
     if (room.pausedAt !== null) return {ok: false, error: ERRORS.PAUSED};
     if (!this.#canStart(room)) return {ok: false, error: 'players-not-ready'};
-    return this.#startWhenReady(room);
+    room.gameId = randomUUID();
+    room.profileBindings = new Map([...room.players.keys()].map(id => [id, this.#members.get(id)?.profileId ?? null]));
+    room.inputGeneration++;
+    room.streams.clear();
+    if (room.recoverySource?.payload) {
+      const payload = room.recoverySource.payload;
+      room.checkpoint = {payload, encoded:JSON.stringify(payload), revision:1, saved:false};
+      return this.#startCountdown(room);
+    }
+    this.#clearReady(room);
+    room.phase = PHASES.AVATARS;
+    return {ok: true, code: room.code};
   }
 
   #leaderSlot(room) {
@@ -257,17 +286,8 @@ export class RoomStore {
       [...room.players.values()].every(player => player.ready && (!isController(room.sport, player.slot) || player.setup));
   }
 
-  #startWhenReady(room) {
-    if (!this.#canStart(room)) return {ok: true, code: room.code};
+  #startCountdown(room) {
     room.phase = PHASES.COUNTDOWN;
-    room.gameId = randomUUID();
-    room.profileBindings = new Map([...room.players.keys()].map(id => [id, this.#members.get(id)?.profileId ?? null]));
-    room.inputGeneration++;
-    room.streams.clear();
-    if (room.recoverySource?.payload) {
-      const payload = room.recoverySource.payload;
-      room.checkpoint = {payload, encoded:JSON.stringify(payload), revision:1, saved:false};
-    }
     room.deadline = this.#now() + COUNTDOWN_MS;
     return { ok: true, code: room.code, countdownStarted: true, msLeft: COUNTDOWN_MS };
   }
@@ -307,7 +327,7 @@ export class RoomStore {
 
   /**
    * A learner did the move for a tutorial step. Once every learner has done
-   * it, the next step starts, and after the last step the game does. The
+   * it, the next step starts, and the last step opens the rules. The
    * result says whether the step advanced.
    *
    * A step that has already ended (a phone a beat behind) and a repeat are
@@ -339,12 +359,17 @@ export class RoomStore {
       return current.role === 'host' && room.recoverySource?.matchId === payload.matchId
         ? this.#sessionView(current.memberId) : {ok:false,error:ERRORS.ALREADY_IN_ROOM};
     }
+    if (!OPEN_SPORTS.includes(source.sport)) return {ok: false, error: ERRORS.BAD_SPORT};
+    const arenas = SPORT_ARENAS[source.sport];
+    const {arenaId: savedArena = arenas?.legacyId} = source.state?.settings ?? {};
+    if (arenas && !arenas.isValid(savedArena)) return {ok: false, error: 'invalid-checkpoint'};
     const result = this.createRoom(socketId, {v:PROTOCOL_VERSION,sport:source.sport,capabilities:payload.capabilities});
     if (!result.ok) return result;
     const room = this.#rooms.get(result.code);
     room.recoverySource = {matchId:payload.matchId,profileId:source.participantProfileId,name:source.participantName,payload:source.state};
+    if (arenas) room.arenaId = savedArena;
     this.bindProfile(socketId, source.participantProfileId);
-    return {...result,recovering:true};
+    return {...this.#sessionView(room.hostId),recovering:true};
   }
 
   bindProfile(socketId, profileId) {
@@ -390,8 +415,13 @@ export class RoomStore {
     if (!this.#validateCheckpointState) return {ok: false, error: 'unsupported-checkpoint'};
     let encoded;
     try {
-      encoded = validateCheckpoint(room.sport, event.payload);
-      this.#validateCheckpointState(context.room, event.payload);
+      let payload = event.payload;
+      if (room.arenaId !== null) {
+        if (payload?.settings?.arenaId !== undefined && payload.settings.arenaId !== room.arenaId) return {ok: false, error: 'invalid-checkpoint'};
+        payload = {...payload, settings: {...payload?.settings, arenaId: room.arenaId}};
+      }
+      encoded = validateCheckpoint(room.sport, payload);
+      this.#validateCheckpointState(context.room, payload);
     } catch {return {ok: false, error: 'invalid-checkpoint'};}
     if (room.checkpoint?.encoded === encoded) return {ok: true, code: room.code, checkpoint: room.checkpoint, duplicate: true};
     if (event.expectedRevision !== (room.checkpoint?.revision ?? 0)) return {ok: false, error: 'revision-conflict', revision: room.checkpoint?.revision ?? 0};
@@ -426,6 +456,7 @@ export class RoomStore {
     if (room.sport === payload.sport) return {ok: true, code: room.code};
     room.recoverySource = null;
     room.sport = payload.sport;
+    room.arenaId = SPORT_ARENAS[room.sport]?.defaultId ?? null;
     // Motion grips are sport-specific. Touch setup remains valid across sports.
     for (const player of room.players.values()) if (player.setup === 'motion') player.setup = null;
     room.deadline = null;
@@ -434,7 +465,7 @@ export class RoomStore {
   }
 
   /** Authenticated latest-state relay: never chooses a target from client identity. */
-  continuousTarget(socketId, event, kind) {
+  continuousTarget(socketId, event, kind, flushPending = false) {
     const member = this.#members.get(this.#sockets.get(socketId));
     const room = member && this.#rooms.get(member.code);
     const player = room?.players.get(member.id);
@@ -447,10 +478,14 @@ export class RoomStore {
     if (kind === 'aim' && (room.gameState?.phase !== 'ready' || room.gameState.currentPlayer !== player.slot + 1)) return {ok: false, error: 'not-your-turn'};
     const key = member.id + ':' + kind + ':' + room.inputGeneration;
     const last = room.streams.get(key);
-    if (last && event.seq <= last.seq) return {ok: false, error: 'stale-sequence'};
+    if (flushPending ? last?.pending !== event : last && event.seq <= last.seq) return {ok: false, error: 'stale-sequence'};
     const now = this.#now();
-    if (last && now - last.at < 12) {
-      last.seq = event.seq; return {ok: false, error: 'rate-limited'};
+    if (!flushPending && last && now - last.at < AIM_INTERVAL_MS) {
+      // Socket bursts can include the final slider position or the aim lock.
+      // Keep only the newest preview for the next slot; revalidate it at send.
+      last.seq = event.seq;
+      last.pending = event;
+      return {ok: false, error: 'rate-limited', retryAfterMs: AIM_INTERVAL_MS - Math.max(0, now - last.at)};
     }
     const stream = {seq: event.seq, at: now};
     room.streams.set(key, stream);
@@ -552,8 +587,7 @@ export class RoomStore {
       return { ok: false, error: 'not-game-leader' };
     }
     // A delayed request from an older game must not cancel its replacement.
-    if (![PHASES.COUNTDOWN, PHASES.VOTE, PHASES.TUTORIAL, PHASES.GAME].includes(room.phase) ||
-        typeof payload?.gameId !== 'string' || payload.gameId !== room.gameId) {
+    if (BEFORE_PLAY.has(room.phase) || typeof payload?.gameId !== 'string' || payload.gameId !== room.gameId) {
       return { ok: false, error: 'not-playing' };
     }
     room.deadline = null;
@@ -590,8 +624,7 @@ export class RoomStore {
     room.gameId = saved.gameId; room.matchRound = saved.matchRound;
     room.profileBindings = new Map(saved.profileBindings); room.checkpoint = saved.checkpoint;
     room.inputGeneration++; room.streams.clear(); room.hostEpoch++;
-    room.phase = PHASES.COUNTDOWN; room.deadline = this.#now() + COUNTDOWN_MS;
-    return {ok:true,code:room.code};
+    return this.#startCountdown(room);
   }
 
   /** Shared pause never bypasses reconnect or controller setup requirements. */
@@ -628,7 +661,7 @@ export class RoomStore {
     if (![null, 'motion', 'buttons'].includes(payload?.setup)) return { ok: false, error: 'bad-setup' };
     if (player.setup !== payload.setup) {
       player.setup = payload.setup;
-      if (room.phase === PHASES.READY) {
+      if (room.phase === PHASES.READY || room.phase === PHASES.AVATARS) {
         player.ready = false;
       } else if (BEFORE_PLAY.has(room.phase) || room.phase === PHASES.COUNTDOWN) {
         room.deadline = null;
@@ -803,34 +836,23 @@ export class RoomStore {
     }
   }
 
-  /**
-   * Opens the tutorial vote after the countdown, or the avatar selection when
-   * no tutorial is needed. Returns null for a stale or early tick.
-   */
+  /** The final countdown is the only transition into live play. */
   finishCountdown(code) {
     const room = this.#rooms.get(code);
     if (room?.phase !== PHASES.COUNTDOWN || room.pausedAt !== null || this.#now() < room.deadline) return null;
     this.#clearReady(room);
-    if (room.savedMatch) {
-      room.savedMatch = null;
-      room.phase = PHASES.GAME;
-      room.deadline = null;
-      return { code };
-    }
-    if (!hasTutorial(room.sport) || [...room.players.values()].every(player => player.skipTutorial)) {
-      if (room.recoverySource) room.recoverySource.payload = null;
-      room.phase = PHASES.AVATARS;
-      room.deadline = null;
-      return { code };
-    }
-    this.#openVote(room, PHASES.AVATARS);
-    return { code, msLeft: VOTE_MS };
+    room.savedMatch = null;
+    if (room.recoverySource) room.recoverySource.payload = null;
+    room.phase = PHASES.GAME;
+    room.deadline = null;
+    return { code };
   }
 
   /** What the TV and phones render. Null when the room doesn't exist. */
   lobby(code) {
     const room = this.#rooms.get(code);
     if (!room) return null;
+    const arenas = SPORT_ARENAS[room.sport];
     const players = [...room.players.values()]
       .map(({ slot, name, ready, setup, color, racketColor, ballColor, handedness }) => ({
         slot, name, ready, setup, color, racketColor, ballColor,
@@ -844,6 +866,7 @@ export class RoomStore {
       .map(member => ({ role: member.role, name: member.role === 'host' ? 'TV' : room.players.get(member.id)?.name,
         msLeft: this.#keepHost(member) ? null : Math.max(0, this.#graceMs - (this.#now() - member.disconnectedAt)) }));
     return { code: room.code, sport: room.sport, phase: room.phase, players, countdown, leaderSlot: this.#leaderSlot(room), canStart: this.#canStart(room),
+      ...(arenas ? {[arenas.field]: room.arenaId, [arenas.lockedField]: arenaLocked(room)} : {}),
       vote: this.#voteView(room), tutorial: this.#tutorialView(room),
       paused: room.pausedAt !== null, manuallyPaused: room.manuallyPaused, reconnecting,
       setupPending: players.filter(player => isController(room.sport, player.slot) && !player.setup).map(player => player.name),
@@ -1060,10 +1083,10 @@ export class RoomStore {
     room.phase = room.players.size >= READY_AT_PLAYERS ? PHASES.READY : PHASES.LOBBY;
   }
 
-  #openVote(room, nextPhase) {
+  #openVote(room) {
     room.phase = PHASES.VOTE;
     room.deadline = this.#now() + VOTE_MS;
-    room.vote = { picks: new Map(), nextPhase };
+    room.vote = { picks: new Map() };
   }
 
   /** Any Yes means the tutorial. Picks are frozen by slot for the reveal. */
@@ -1079,7 +1102,7 @@ export class RoomStore {
     room.vote.picks = frozen;
     room.deadline = null;
     if (learners.size === 0) {
-      room.phase = room.vote.nextPhase;
+      room.phase = PHASES.RULES;
       return;
     }
     room.phase = PHASES.TUTORIAL;
@@ -1087,7 +1110,7 @@ export class RoomStore {
   }
 
   /**
-   * Starts the next step once every learner has done this one, and the game
+   * Starts the next step once every learner has done this one, and the rules
    * after the last step or once no learners are left. Returns whether
    * anything moved.
    */
@@ -1098,7 +1121,7 @@ export class RoomStore {
     tutorial.step += 1;
     tutorial.done.clear();
     if (tutorial.learners.size === 0 || tutorial.step >= TUTORIAL_MOVES[room.sport].length) {
-      room.phase = room.vote.nextPhase;
+      room.phase = PHASES.RULES;
       room.deadline = null;
       room.tutorial = null;
     }
@@ -1128,6 +1151,8 @@ export class RoomStore {
 
   /** Lowest open seat, so a seat freed by a leaver is the next one filled. */
   #freeSlot(room) {
+    // A restored solo tennis checkpoint has one human seat, even on two phones signed into the same profile.
+    if (room.recoverySource?.payload?.humanOpponent === false && room.players.size) return null;
     const taken = new Set([...room.players.values()].map((player) => player.slot));
     for (let slot = 0; slot < Math.min(this.#maxPlayers, playerCapacity(room.sport)); slot += 1) {
       if (!taken.has(slot)) return slot;

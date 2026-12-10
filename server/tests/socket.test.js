@@ -1,8 +1,9 @@
+import { finishPregameOnPhones } from './pregame.js';
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { io } from 'socket.io-client';
-import { EVENTS, PROTOCOL_VERSION, PHASES, VOTE_SECONDS } from '@wee/shared/protocol.js';
+import { EVENTS, PROTOCOL_VERSION, PHASES } from '@wee/shared/protocol.js';
 import { createGameServer } from '@server/src/app.js';
 import { RoomStore } from '@server/src/RoomStore.js';
 const v = PROTOCOL_VERSION;
@@ -24,6 +25,70 @@ function nextSnapshot(socket, predicate) {
     const timer = setTimeout(() => { socket.off(EVENTS.LOBBY_UPDATE, handler); reject(new Error('Missing lobby update')); }, 2000);
     const handler = state => { if (predicate(state)) { clearTimeout(timer); socket.off(EVENTS.LOBBY_UPDATE, handler); resolve(state); } };
     socket.on(EVENTS.LOBBY_UPDATE, handler);
+  });
+}
+
+test('the TV and both phones enter the rules together and get one final countdown', async t => {
+  let now = 0;
+  const {client} = await fixture(t, {store: new RoomStore({now: () => now})});
+  const host = await client(), leader = await client(), guest = await client();
+  const {code} = await send(host, EVENTS.HOST_CREATE, {v, sport: 'tennis'});
+  const phones = [leader, guest];
+  const allScreens = phase => Promise.all([host, ...phones].map(socket => nextSnapshot(socket, state => state.phase === phase)));
+  for (const [i, phone] of phones.entries()) {
+    await send(phone, EVENTS.PLAYER_JOIN, {v, code, name: `P${i + 1}`});
+    await send(phone, EVENTS.PLAYER_SETUP, {setup: 'buttons'});
+    await send(phone, EVENTS.PLAYER_READY, {phase: PHASES.READY, gameId: null, ready: true});
+  }
+  const avatars = allScreens(PHASES.AVATARS);
+  await send(leader, EVENTS.PLAYER_START);
+  const [{gameId}] = await avatars;
+  const voting = allScreens(PHASES.VOTE);
+  for (const phone of phones) await send(phone, EVENTS.PLAYER_READY, {phase: PHASES.AVATARS, gameId, ready: true});
+  await voting;
+  const rules = allScreens(PHASES.RULES);
+  for (const phone of phones) await send(phone, EVENTS.TUTORIAL_VOTE, {watch: false});
+  for (const screen of await rules) assert.equal(screen.countdown, null);
+  const confirmation = {phase: PHASES.RULES, gameId, ready: true};
+  assert.deepEqual(await send(leader, EVENTS.PLAYER_READY, confirmation), {ok: true, code});
+  now += 60_000;
+  const countdown = allScreens(PHASES.COUNTDOWN);
+  assert.equal((await send(guest, EVENTS.PLAYER_READY, confirmation)).msLeft, 5000);
+  for (const screen of await countdown) assert.deepEqual(screen.countdown, {msLeft: 5000});
+  const playing = allScreens(PHASES.GAME);
+  now += 5000;
+  for (const screen of await playing) assert.equal(screen.gameId, gameId);
+});
+
+for (const [sport, defaultArena, chosenArena] of [['bowling', 'breakwater', 'orbit'], ['tennis', 'park', 'citrus']]) {
+  test(`the lead phone locks the shared ${sport} arena when avatar selection starts`, async t => {
+    const {client} = await fixture(t);
+    const host = await client(), leader = await client(), guest = await client();
+    const room = await send(host, EVENTS.HOST_CREATE, {v, sport});
+    assert.equal(room[`${sport}Arena`], defaultArena);
+    await send(leader, EVENTS.PLAYER_JOIN, {v, code: room.code, name: 'Maya'});
+    const lobby = await send(guest, EVENTS.PLAYER_JOIN, {v, code: room.code, name: 'Guest'});
+    const select = {code: room.code, generation: lobby.inputGeneration, arenaId: chosenArena};
+    for (const socket of [guest, host]) {
+      assert.equal((await send(socket, EVENTS.PLAYER_ARENA_SET, select)).error, 'not-game-leader');
+    }
+    assert.equal((await send(leader, EVENTS.PLAYER_ARENA_SET, {...select, arenaId: 'unknown'})).error, 'bad-arena');
+    assert.equal((await send(leader, EVENTS.PLAYER_ARENA_SET, {...select, generation: -1})).error, 'wrong-generation');
+    const updates = [host, leader, guest].map(socket => nextSnapshot(socket, state => state[`${sport}Arena`] === chosenArena));
+    const selected = await send(leader, EVENTS.PLAYER_ARENA_SET, select);
+    assert.equal(selected.ok, true);
+    assert.equal(selected[`${sport}Arena`], chosenArena);
+    for (const state of await Promise.all(updates)) assert.equal(state[`${sport}ArenaLocked`], false);
+    for (const socket of [leader, guest]) {
+      await send(socket, EVENTS.PLAYER_SETUP, {setup: 'buttons'});
+      await send(socket, EVENTS.PLAYER_READY, {ready: true});
+    }
+    const started = nextSnapshot(host, state => state.phase === PHASES.AVATARS);
+    await send(leader, EVENTS.PLAYER_START);
+    const match = await started;
+    assert.equal(match[`${sport}Arena`], chosenArena);
+    assert.equal(match[`${sport}ArenaLocked`], true);
+    assert.equal((await send(leader, EVENTS.PLAYER_ARENA_SET, {...select, arenaId: defaultArena, generation: match.inputGeneration})).error, 'arena-locked');
   });
 }
 
@@ -81,10 +146,7 @@ test('lobby swings reach only their TV, reject extra phones and stale sessions, 
   await send(phone, EVENTS.PLAYER_READY, { ready: true });
   await send(second, EVENTS.PLAYER_READY, { ready: true });
   await send(phone, EVENTS.PLAYER_START, {});
-  now += 5000; store.finishCountdown(room.code);
-  now += VOTE_SECONDS * 1000; store.expireVote(room.code);
-  await send(phone, EVENTS.PLAYER_READY, { ready: true });
-  await send(second, EVENTS.PLAYER_READY, { ready: true });
+  await finishPregameOnPhones(store, room.code, [phone, second], ms => { now += ms; });
   assert.equal(store.lobby(room.code).phase, PHASES.GAME);
   event.gameId = store.lobby(room.code).gameId;
   assert.equal((await send(outsider, EVENTS.PLAYER_SWING, event)).error, 'not-controller');

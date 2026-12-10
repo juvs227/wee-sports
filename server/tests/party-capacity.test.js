@@ -3,9 +3,9 @@ import {expect, test} from 'vitest';
 
 
 import {RoomStore} from '@server/src/RoomStore.js';
-import {PROTOCOL_VERSION as v, PHASES, VOTE_SECONDS, playerCapacity} from '@wee/shared/protocol.js';
+import {PROTOCOL_VERSION as v, PHASES, playerCapacity} from '@wee/shared/protocol.js';
 import {createControllerCapabilities} from '@wee/shared/controllerCapabilities.js';
-import {finishAvatarScene} from './finishAvatarScene.js';
+import { finishPregame } from './pregame.js';
 
 function fixture(sport = 'bowling', count = 8) {
   let now = 1000;
@@ -17,9 +17,7 @@ function fixture(sport = 'bowling', count = 8) {
   const start = () => {
     for (let i = 1; i <= count; i++) ready(i);
     store.startGame('p1');
-    now += 5000; store.finishCountdown(host.code);
-    now += VOTE_SECONDS * 1000; store.expireVote(host.code);
-    finishAvatarScene(store, host.code, Array.from({length: count}, (_, i) => `p${i + 1}`));
+    finishPregame(store, host.code, Array.from({length: count}, (_, i) => `p${i + 1}`), ms => { now += ms; });
     return store.lobby(host.code);
   };
   return {store, host, phones, ready, start, advance: ms => {now += ms;}};
@@ -28,14 +26,17 @@ function fixture(sport = 'bowling', count = 8) {
 test('eight bowling phones have unique seats, a ninth is rejected, and the leader confirms play', () => {
   const {store, host, phones, ready, advance} = fixture();
   expect(phones.map(phone => phone.slot)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  const players = store.lobby(host.code).players;
+  expect(players.map(player => player.color)).toEqual([
+    '#3b82f6', '#ef4444', '#2b9a66', '#e0a100', '#8555cf', '#16838d', '#c44c78', '#99602c',
+  ]);
+  expect(players.every(player => player.ballColor === player.color && player.racketColor === player.color)).toBe(true);
   expect(store.join('p9', {v, code: host.code, name: 'Ninth'}).error).toBe('room-full');
   for (let i = 1; i <= 7; i++) expect(ready(i).countdownStarted).toBeUndefined();
   expect(store.lobby(host.code).phase).toBe(PHASES.READY);
   expect(ready(8).countdownStarted).toBeUndefined();
-  expect(store.startGame('p1').countdownStarted).toBe(true);
-  advance(5000); store.finishCountdown(host.code);
-  advance(VOTE_SECONDS * 1000); store.expireVote(host.code);
-  finishAvatarScene(store, host.code, Array.from({length: 8}, (_, i) => `p${i + 1}`));
+  expect(store.startGame('p1').ok).toBe(true);
+  finishPregame(store, host.code, Array.from({length: 8}, (_, i) => `p${i + 1}`), advance);
   expect(store.lobby(host.code).phase).toBe(PHASES.GAME);
   expect(store.lobby(host.code).leaderSlot).toBe(0);
 });
@@ -48,8 +49,8 @@ test('a smaller ready party waits for its leader to choose Start, without config
   expect(ready(1).countdownStarted).toBeUndefined();
   expect(ready(2).countdownStarted).toBeUndefined();
   expect(store.lobby(host.code)).toMatchObject({phase: PHASES.READY, canStart: true, leaderSlot: 0});
-  expect(store.startGame('p1').countdownStarted).toBe(true);
-  expect(store.lobby(host.code).phase).toBe(PHASES.COUNTDOWN);
+  expect(store.startGame('p1').ok).toBe(true);
+  expect(store.lobby(host.code).phase).toBe(PHASES.AVATARS);
 });
 
 test('eighth bowler can aim at 60Hz, roll, reconnect into the same seat, and remain isolated from spoofed players', () => {
@@ -108,7 +109,7 @@ for (const sport of ['tennis', 'bowling']) {
     const nextSport = sport === 'bowling' ? 'tennis' : 'bowling';
     expect(f.store.switchSport('p1', {sport: nextSport, gameId: null}, 'player').ok).toBe(true);
     f.ready(1);
-    expect(f.store.startGame('p1').countdownStarted).toBe(true);
+    expect(f.store.startGame('p1').ok).toBe(true);
     const next = f.store.lobby(f.host.code);
     expect(next.gameId).not.toBe(game.gameId);
     expect(next.inputGeneration).toBeGreaterThan(game.inputGeneration);
@@ -118,12 +119,12 @@ for (const sport of ['tennis', 'bowling']) {
     const f = fixture(sport, playerCapacity(sport));
     for (let i = 1; i < playerCapacity(sport); i++) expect(f.ready(i).countdownStarted).toBeUndefined();
     expect(f.ready(playerCapacity(sport)).countdownStarted).toBeUndefined();
-    expect(f.store.startGame('p1').countdownStarted).toBe(true);
+    expect(f.store.startGame('p1').ok).toBe(true);
     const gameId = f.store.lobby(f.host.code).gameId;
     expect(f.store.returnToLobby('p1', {gameId}, 'player').ok).toBe(true);
     for (let i = 1; i <= playerCapacity(sport); i++) expect(f.ready(i).countdownStarted).toBeUndefined();
     expect(f.store.lobby(f.host.code)).toMatchObject({phase: PHASES.READY, canStart: true});
-    expect(f.store.startGame('p1').countdownStarted).toBe(true);
+    expect(f.store.startGame('p1').ok).toBe(true);
   });
   test(`${sport}: leaving leader releases P1 to the remaining phone and invalidates old input`, () => {
     const f = fixture(sport, 2);
@@ -139,6 +140,6 @@ for (const sport of ['tennis', 'bowling']) {
     expect(f.store.lobbyForSocket('p2', view)).toMatchObject({slot: 0, name: 'Player 2'});
     expect(f.store.resume('p2-back', {v, code: f.host.code, role: 'player', token: f.phones[1].token}).slot).toBe(0);
     expect(f.store.setReady('p2-back', {ready: true}).countdownStarted).toBeUndefined();
-    expect(f.store.startGame('p2-back').countdownStarted).toBe(true);
+    expect(f.store.startGame('p2-back').ok).toBe(true);
   });
 }

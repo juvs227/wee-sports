@@ -2,7 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {io} from 'socket.io-client';
-import {EVENTS, PHASES, PROTOCOL_VERSION as v, VOTE_SECONDS} from '../../shared/protocol.js';
+import {EVENTS, PHASES, PROTOCOL_VERSION as v} from '../../shared/protocol.js';
+import {finishPregame, finishPregameOnPhones} from '../tests/pregame.js';
 import {createControllerCapabilities} from '../../shared/controllerCapabilities.js';
 import {RoomStore} from './RoomStore.js';
 const capabilities = createControllerCapabilities();
@@ -24,16 +25,7 @@ function fixture(sport = 'bowling', {count = 1, setup = 'motion', playing = true
   const start = () => {
     for (let index = 0; index < count; index++) assert.equal(store.setReady(`p${index + 1}`, {ready: true}).ok, true);
     store.startGame('p1');
-    now += 5000;
-    store.finishCountdown(room.code);
-    if (store.lobby(room.code).phase === PHASES.VOTE) {
-      now += VOTE_SECONDS * 1000;
-      store.expireVote(room.code);
-    }
-    if (view().phase === PHASES.AVATARS) {
-      for (let index = 0; index < count; index++) store.setReady(`p${index + 1}`, {ready: true});
-    }
-    assert.equal(view().phase, PHASES.GAME);
+    finishPregame(store, room.code, seats.map((_, i) => `p${i + 1}`), ms => {now += ms;});
     const state = view().sport === 'bowling' ? {phase: 'ready', currentPlayer: 1, frame: 1}
       : {phase: 'ready', score: [0, 0], server: 1, winner: null, practice: false};
     assert.equal(store.setGameState('tv', {gameId: view().gameId, ...state}).ok, true);
@@ -68,6 +60,24 @@ test('continuous streams keep the latest sequence, discard burst samples and nev
   const next = f.store.continuousTarget('p1', f.aim(13), 'aim');
   assert.equal(next.ok, true);
   assert.equal(next.event.seq, 13);
+});
+
+test('only the newest deferred aim can be flushed, once, and only while its turn is live', () => {
+  const f = fixture();
+  const preview = {...f.aim(2), aim: -.2};
+  const lock = {...f.aim(3), aim: .4, locked: true};
+  assert.equal(f.store.continuousTarget('p1', f.aim(1), 'aim').ok, true);
+  assert.equal(f.store.continuousTarget('p1', preview, 'aim').retryAfterMs, 12);
+  f.advance(5);
+  assert.equal(f.store.continuousTarget('p1', lock, 'aim').retryAfterMs, 7);
+  f.advance(7);
+  assert.equal(f.store.continuousTarget('p1', preview, 'aim', true).error, 'stale-sequence');
+  assert.equal(f.store.continuousTarget('p1', lock, 'aim', true).event.aim, .4);
+  assert.equal(f.store.continuousTarget('p1', lock, 'aim', true).error, 'stale-sequence');
+  const next = f.aim(4);
+  assert.equal(f.store.continuousTarget('p1', next, 'aim').retryAfterMs, 12);
+  f.store.setGameState('tv', {gameId: next.gameId, phase: 'rolling', currentPlayer: 1, frame: 1});
+  assert.equal(f.store.continuousTarget('p1', next, 'aim', true).error, 'not-your-turn');
 });
 
 
@@ -168,9 +178,7 @@ test('negotiated modern tennis swings cannot bypass generation checks with a leg
   store.join('phone', {v, code: room.code, name: 'Player', capabilities});
   store.setSetup('phone', {setup: 'buttons'});
   store.setReady('phone', {ready: true}); store.startGame('phone');
-  now = 5000; store.finishCountdown(room.code);
-  store.vote('phone', {watch: false});
-  store.setReady('phone', {ready:true});
+  finishPregame(store, room.code, ['phone'], ms => {now += ms;});
   const state = store.lobby(room.code);
   assert.equal(state.phase, PHASES.GAME);
   const swing = {type: 'swing', id: 'current-swing', label: 'Forehand', hand: 'Right',
@@ -243,9 +251,7 @@ test('real sockets retain an unknown lost acknowledgement outcome and never repl
   await send(phone, EVENTS.PLAYER_SETUP, {setup: 'buttons'});
   await send(phone, EVENTS.PLAYER_READY, {ready: true});
   await send(phone, EVENTS.PLAYER_START, {});
-  f.advance(); f.store.finishCountdown(room.code);
-  f.advance(VOTE_SECONDS * 1000); f.store.expireVote(room.code);
-  await send(phone, EVENTS.PLAYER_READY, {ready: true});
+  await finishPregameOnPhones(f.store, room.code, [phone], f.advance);
   const state = f.store.lobby(room.code);
   await send(tv, EVENTS.HOST_GAME_STATE, {gameId: state.gameId, phase: 'ready', currentPlayer: 1, frame: 1});
   const rolls = [];
@@ -266,9 +272,7 @@ test('real sockets cannot accept a late roll reply from a replaced host epoch', 
   await send(phone, EVENTS.PLAYER_SETUP, {setup: 'buttons'});
   await send(phone, EVENTS.PLAYER_READY, {ready: true});
   await send(phone, EVENTS.PLAYER_START, {});
-  f.advance(); f.store.finishCountdown(room.code);
-  f.advance(VOTE_SECONDS * 1000); f.store.expireVote(room.code);
-  await send(phone, EVENTS.PLAYER_READY, {ready: true});
+  await finishPregameOnPhones(f.store, room.code, [phone], f.advance);
   const state = f.store.lobby(room.code);
   await send(tv, EVENTS.HOST_GAME_STATE, {gameId: state.gameId, phase: 'ready', currentPlayer: 1, frame: 1});
   const roll = {type: 'roll', id: 'old-host-reply', gameId: state.gameId, generation: state.inputGeneration,

@@ -4,6 +4,7 @@ export class WorldCamera {
   public readonly primary: THREE.PerspectiveCamera;
   public readonly secondary: THREE.PerspectiveCamera;
   private splitScreen = false;
+  private wideBaselineView = false;
 
   public get isSplitScreen(): boolean {
     return this.splitScreen;
@@ -53,6 +54,13 @@ export class WorldCamera {
 
   private updateAspectRatios(width: number, height: number): void {
     const viewWidth = this.splitScreen ? width / 2 : width;
+    const wide = !this.splitScreen && width / height >= 1.45;
+    if (wide !== this.wideBaselineView) {
+      this.wideBaselineView = wide;
+      this.primary.position.set(0, wide ? 3.8 : 8, wide ? 19.8 : 21);
+      this.primary.fov = wide ? 40 : 51;
+      this.primary.lookAt(0, 0, 1);
+    }
     this.primary.aspect = viewWidth / height;
     this.primary.updateProjectionMatrix();
     this.secondary.aspect = viewWidth / height;

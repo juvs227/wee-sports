@@ -82,14 +82,17 @@ async function until(read, check, message) {
     });
     const phone = await context.newPage();
     phone.on('pageerror', error => errors.push(error.message));
-    const home = () =>
-      phone
-        .locator('.phone-session__navigation')
-        .getByRole('button', {name: 'Go home', exact: true});
+    const requestHome = async () => {
+      const home = phone.getByRole('button', {name: 'Go home', exact: true});
+      if (!(await home.isVisible())) {
+        await phone.getByRole('button', {name: 'Game options', exact: true}).click();
+      }
+      await home.click();
+    };
     const confirmHome = async () => {
-      await home().click();
+      await requestHome();
       await phone
-        .getByRole('dialog')
+        .getByRole('dialog', {name: 'Are you sure you want to go home?'})
         .getByRole('button', {name: 'Go home', exact: true})
         .click();
       await phone
@@ -110,9 +113,9 @@ async function until(read, check, message) {
 
     await create();
     await join();
-    await home().click();
+    await requestHome();
     await phone
-      .getByRole('dialog')
+      .getByRole('dialog', {name: 'Are you sure you want to go home?'})
       .getByRole('button', {name: 'Keep playing', exact: true})
       .click();
     assert.equal((await lobby()).players.length, 1);
@@ -158,7 +161,7 @@ async function until(read, check, message) {
       'unconfirmed navigation reserves the seat',
     );
     await returnLink().click();
-    await phone.locator('.you').waitFor();
+    await phone.getByRole('heading', {name: 'Bowling lobby', exact: true}).waitFor();
     await until(
       lobby,
       value => value.reconnecting.length === 0,
@@ -176,7 +179,7 @@ async function until(read, check, message) {
       value => value.players.length === 0,
       'saved-room Leave must release the server seat',
     );
-    assert.equal(await returnLink().count(), 0);
+    await returnLink().waitFor({state: 'detached'});
     await close();
     pass(
       'Saved-room Leave releases the server seat as well as its local proof',

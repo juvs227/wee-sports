@@ -63,7 +63,7 @@ export function TvVote({ lobby }) {
           <div>
             <h1 className="vote__title">{tutorial ? 'Tutorial time!' : 'Skipping the tutorial'}</h1>
             <p className="vote__sub">
-              {tutorial ? 'Someone wants to learn the moves first.' : 'Nobody asked for it. Straight to the game.'}
+              {tutorial ? 'Someone wants to learn the moves first.' : 'Match rules are up next.'}
             </p>
           </div>
         </header>

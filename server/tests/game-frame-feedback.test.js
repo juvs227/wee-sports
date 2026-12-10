@@ -99,16 +99,34 @@ test('stroke feedback is forwarded only to the current phone seat and match', ()
 test('switching sports keeps the same controller document and sends sport through its bridge', () => {
   const frames = [];
   globalThis.React.createElement = (tag, props) => { if (tag === 'iframe') frames.push(props); return null; };
-  const first = mount({ controller: true, sport: 'tennis' });
+  const first = mount({ controller: true, sport: 'tennis', tennisArena: 'citrus' });
   expect(first.contentWindow.postMessage).toHaveBeenCalledWith(expect.objectContaining({
     type: 'wee:lobby-state', sport: 'tennis',
   }), window.location.origin);
   GameFrame({ code: 'ABCD', controller: true, player: 1, sport: 'bowling', gameId: 'match-b' });
   expect(frames[1].src).toBe(frames[0].src);
   expect(frames[1].key).toBe(frames[0].key);
-  GameFrame({ code: 'ABCD', controller: false, sport: 'tennis' });
+  GameFrame({ code: 'ABCD', controller: false, sport: 'tennis', tennisArena: 'skyline' });
   GameFrame({ code: 'ABCD', controller: false, sport: 'bowling' });
+  GameFrame({ code: 'ABCD', controller: false, sport: 'tennis', tennisArena: 'unknown' });
+  const arenaParam = frame => new URL(frame.src, 'https://example.test').searchParams.get('arena');
+  expect(frames.map(arenaParam)).toEqual([null, null, 'skyline', null, null]);
   expect(frames[2].src).not.toBe(frames[3].src);
+});
+
+test('only the current phone frame can dismiss its controller settings', async () => {
+  const onControllerSettingsClose = vi.fn();
+  const f = mount({controller: true, onControllerSettingsClose});
+  await f.ready;
+  expect(f.contentWindow.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'wee:lobby-state', settingsInMenu: true,
+  }), window.location.origin);
+  const closed = {type: 'wee:controller-settings-closed'};
+  await f.receive(closed, {source: {}});
+  await f.receive(closed, {origin: 'https://another.test'});
+  expect(onControllerSettingsClose).not.toHaveBeenCalled();
+  await f.receive(closed);
+  expect(onControllerSettingsClose).toHaveBeenCalledTimes(1);
 });
 
 const gameCommand = (extra = {}) => ({ id: 'options-1', gameId: 'match-a', action: 'configure', settings: { timingAssist: false }, ...extra });

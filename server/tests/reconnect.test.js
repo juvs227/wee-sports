@@ -1,8 +1,8 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { PHASES, PROTOCOL_VERSION, RECONNECT_MS, VOTE_SECONDS } from '@wee/shared/protocol.js';
+import { PHASES, PROTOCOL_VERSION, RECONNECT_MS } from '@wee/shared/protocol.js';
 import { RoomStore } from '@server/src/RoomStore.js';
-import { finishAvatarScene } from './finishAvatarScene.js';
+import { finishPregame, readyForCountdown } from './pregame.js';
 const v = PROTOCOL_VERSION;
 function setup(count = 1) {
   const clock = { now: 1000 };
@@ -106,27 +106,46 @@ test('all missing participants must return before the flow resumes', () => {
   assert.equal(store.lobby(code).paused, false);
 });
 
+test('rules confirmations survive reconnect and wait for the returning player', () => {
+  const {store, code, players, clock} = setup(2);
+  for (const id of ['p0', 'p1']) store.setReady(id, {ready: true});
+  store.startGame('p0');
+  for (const id of ['p0', 'p1']) store.setReady(id, {ready: true, skipTutorial: true});
+  const {phase, gameId} = store.lobby(code);
+  assert.equal(phase, PHASES.RULES);
+  const ack = {phase, gameId, ready: true};
+  store.setReady('p0', ack);
+  store.disconnect('p1');
+  clock.now += 12_000;
+  assert.equal(store.finishCountdown(code), null);
+  const resumed = restore(store, 'returning', players[1]);
+  assert.equal(resumed.phase, PHASES.RULES);
+  assert.deepEqual(resumed.players.map(player => player.ready), [true, false]);
+  assert.equal(resumed.countdown, null);
+  assert.equal(store.setReady('p1', ack).ok, false);
+  assert.deepEqual(store.setReady('returning', ack), {ok: true, code, countdownStarted: true, msLeft: 5000});
+});
+
 test('countdown freezes on disconnect and continues with its remaining duration', () => {
   const { store, players, clock, code } = setup(2);
   for (let i = 0; i < 2; i++) store.setReady(`p${i}`, { ready: true });
   store.startGame('p0');
+  readyForCountdown(store, code, ['p0', 'p1']);
   clock.now += 2000;
   store.disconnect('p0'); clock.now += 20_000;
   assert.equal(store.finishCountdown(code), null);
   assert.equal(store.lobby(code).countdown.msLeft, 3000);
   restore(store, 'back', players[0]);
   clock.now += 2999; assert.equal(store.finishCountdown(code), null);
-  clock.now++; assert.deepEqual(store.finishCountdown(code), { code, msLeft: VOTE_SECONDS * 1000 });
-  assert.equal(store.lobby(code).phase, PHASES.VOTE);
+  clock.now++; assert.deepEqual(store.finishCountdown(code), { code });
+  assert.equal(store.lobby(code).phase, PHASES.GAME);
 });
 
 test('reconnecting during the game preserves the current flow', () => {
   const { store, players, clock, code } = setup(2);
   for (let i = 0; i < 2; i++) store.setReady(`p${i}`, { ready: true });
   store.startGame('p0');
-  clock.now += 5000; store.finishCountdown(code);
-  clock.now += VOTE_SECONDS * 1000; store.expireVote(code);
-  finishAvatarScene(store, code, ['p0', 'p1']);
+  finishPregame(store, code, ['p0', 'p1'], ms => { clock.now += ms; });
   store.disconnect('p1');
   assert.equal(store.lobby(code).paused, true);
   assert.equal(restore(store, 'back', players[1]).phase, PHASES.GAME);

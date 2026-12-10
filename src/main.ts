@@ -7,6 +7,7 @@ import {createInputId} from './network/inputId.js';
 import {shouldTogglePause} from './network/pauseShortcut.js';
 import {createSportsAudio} from './audio/sportsAudio';
 import {isGameCommand} from '../shared/protocol.js';
+import {DEFAULT_TENNIS_ARENA, TENNIS_ARENAS, isTennisArena} from '../shared/tennisArenas.js';
 import '../client/src/styles/tokens.css';
 import './play.css';
 import './tennisHud.css';
@@ -33,9 +34,13 @@ type TennisCommand = {id: string; gameId: string} & (
 );
 
 async function main(): Promise<void> {
-  const container = document.querySelector('#scene-container');
+  const container = document.querySelector<HTMLElement>('#scene-container');
   if (!container) throw new Error('Could not find scene-container element');
-  const world = new World(container as HTMLElement);
+  const params = new URLSearchParams(location.search);
+  const requestedArena = params.get('arena');
+  const arenaId = isTennisArena(requestedArena) ? requestedArena : DEFAULT_TENNIS_ARENA;
+  const world = new World(container, arenaId);
+  container.setAttribute('aria-label', `Tennis at ${TENNIS_ARENAS.find(arena => arena.id === arenaId)!.name}`);
   const embedded = window.parent !== window;
   let lobbyPaused = embedded;
   let pageSuspended = false;
@@ -52,13 +57,12 @@ async function main(): Promise<void> {
   const deliveredCommands = new Map<string, {ok: boolean; error?: string}>();
   let names = ['Player 1', 'Bot'];
   let humanOpponent = false;
-  world.setSplitScreen(true);
+  world.setSplitScreen(false);
   if (!embedded) world.start();
   new InputController(input =>
     world.setPlayerInput(paused ? {moveX: 0, moveZ: 0} : input, 1),
   );
 
-  const params = new URLSearchParams(location.search);
   const room = params.get('room') || createInputId().slice(0, 8);
   if (!/^[a-zA-Z0-9-]{6,40}$/.test(room)) throw new Error('Invalid room');
   const url = new URL(location.href);
@@ -91,7 +95,7 @@ async function main(): Promise<void> {
       <label>Bot challenge <select id="bot-level"><option value="standard">Standard</option><option value="beginner">Beginner</option></select></label>
       <label><input id="auto" type="checkbox" checked> Automatic movement</label>
       <label><input id="timing-assist" type="checkbox" checked> Timing assistance</label>
-      <label id="split-label"><input id="split-view" type="checkbox" checked> Show my view and the bot’s view</label>
+      <label id="split-label"><input id="split-view" type="checkbox"> Show my view and the bot’s view</label>
       <label id="bot-label"><input id="bot" type="checkbox" checked> Player 2 bot</label>
       </div>
       <section id="practice-controls" class="tennis-practice">
@@ -511,6 +515,7 @@ async function main(): Promise<void> {
       }
       if (event.data.type === 'wee:restore-checkpoint') {
         const payload = event.data.payload;
+        // Older solo saves include the bot camera. Keep this session's view on resume.
         const ok = world.restoreCheckpoint(payload);
         if (ok) {
           announcedSets = world.getScore().completedSets.length;
@@ -518,10 +523,6 @@ async function main(): Promise<void> {
           publishedState = '';
           publishedOptions = '';
           publishedCheckpoint = '';
-          if (typeof payload.settings.splitView === 'boolean') {
-            split.checked = payload.settings.splitView;
-            world.setSplitScreen(humanOpponent || split.checked);
-          }
         }
         window.parent.postMessage(
           {type: 'wee:restore-checkpoint-result', gameId: activeGameId, ok},
@@ -566,6 +567,7 @@ async function main(): Promise<void> {
       deliveredCommands.clear();
       publishedOptions = '';
       publishedCheckpoint = '';
+      split.checked = false;
     }
     activeGameId = nextGameId;
     names = [p1?.name ?? 'Player 1', p2?.name ?? 'Bot'];

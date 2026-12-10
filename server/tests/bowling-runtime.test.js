@@ -4,8 +4,9 @@ import {BowlingMatch} from '@wee/src/bowling/match';
 vi.mock('@wee/src/theme.js', () => ({}));
 const runtime = vi.hoisted(() => ({world: null, match: null}));
 vi.mock('@wee/src/bowling/World', () => ({BowlingWorld: class {
-  constructor() {
+  constructor(_lane, _players, arenaId) {
     runtime.world = this;
+    this.arenaId = arenaId;
     this.rolling = false;
     this.start = vi.fn(); this.stop = vi.fn(); this.dispose = vi.fn(); this.setAim = vi.fn();
     this.setPlayerHandedness = vi.fn();
@@ -49,6 +50,21 @@ const aim = overrides => receive({type: 'wee:game-aim', event: {
   gameId: 'bowl-one', generation: 3, hostEpoch: 2, seq: 1,
   player: 1, aim: .173, locked: false, ...overrides,
 }});
+
+test('the TV opens the selected arena once per match and preserves it across a reconnect', async () => {
+  await import('@wee/src/bowlingMain.ts');
+  state({bowlingArena: 'orbit'});
+  const orbit = runtime.world;
+  expect(orbit.arenaId).toBe('orbit');
+  state({bowlingArena: 'orbit', connected: false});
+  state({bowlingArena: 'orbit', connected: true});
+  expect(runtime.world).toBe(orbit);
+  state({gameId: 'next-match', bowlingArena: 'breakwater'});
+  expect(orbit.dispose).toHaveBeenCalledOnce();
+  expect(runtime.world.arenaId).toBe('breakwater');
+  state({gameId: 'legacy-match'});
+  expect(runtime.world.arenaId).toBe('clubhouse');
+});
 
 test('a continued match restores before its first save and checkpoints each settled delivery', async () => {
   await import('@wee/src/bowlingMain.ts');
@@ -221,10 +237,14 @@ test('pause and starting the next roll clear a spare or strike callout immediate
 
 test('a final fill-ball strike appears before the ranking, then a phone restart clears both', async () => {
   await import('@wee/src/bowlingMain.ts'); state({});
+  const counter = document.getElementById('frame-counter');
+  expect(counter.hidden).toBe(false);
   for (let roll = 0; roll < 12; roll++) {
+    expect(counter.textContent).toBe(`Frame [${Math.min(roll + 1, 10)}/10]`);
     runtime.match.record([]);
     runtime.world.onState(runtime.world.getState());
   }
+  expect(counter.textContent).toBe('Frame [10/10]');
   expect(document.getElementById('callout-title').textContent).toBe('Strike!');
   expect(document.getElementById('results').hidden).toBe(true);
   const row = document.getElementById('score-body').children[0];
@@ -245,6 +265,7 @@ test('a final fill-ball strike appears before the ranking, then a phone restart 
   expect(document.getElementById('results').hidden).toBe(true);
   expect(document.getElementById('roll-callout').hidden).toBe(true);
   expect(document.getElementById('frame-label').textContent).toBe('Frame 1 / 10 · Ball 1');
+  expect(counter.textContent).toBe('Frame [1/10]');
   expect(document.getElementById('score-body').children[0].children[11].textContent).toBe('0');
   expect(document.getElementById('result-winner').textContent).toBe('');
   expect(document.getElementById('ranking').children).toHaveLength(0);

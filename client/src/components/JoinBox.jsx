@@ -7,7 +7,7 @@ import { CODE_LENGTH, isRoomCode, normalizeCode } from '@wee/shared/protocol.js'
  * Input is normalized as you type, so lowercase works and characters a code
  * can never contain simply don't appear.
  */
-export function JoinBox({title = 'Joining from your phone?', description = 'Scan the QR code on the TV, or type the code here.'}) {
+export function JoinBox({title, description}) {
   const navigate = useNavigate();
   const [code, setCode] = useState('');
   const ready = isRoomCode(code);

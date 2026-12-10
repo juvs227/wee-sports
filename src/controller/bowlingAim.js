@@ -6,14 +6,15 @@ export function createBowlingAimStream(send, { intervalMs = 12, heartbeatMs = 20
   let sequence = 0;
   let last = null;
   return {
-    publish(aim, locked, timeMs, active) {
+    publish(aim, locked, timeMs, active, touchCommitted = false) {
       if (!active || !Number.isFinite(aim) || Math.abs(aim) > 1 || !Number.isFinite(timeMs)) {
         last = null;
         return false;
       }
       const changedLock = last && last.locked !== locked;
+      const finalTouchChange = touchCommitted && last && last.aim !== aim;
       const elapsed = last ? timeMs - last.timeMs : Infinity;
-      if (last && !changedLock && elapsed >= 0 &&
+      if (last && !changedLock && !finalTouchChange && elapsed >= 0 &&
           (elapsed < intervalMs || (Math.abs(last.aim - aim) < .005 && elapsed < heartbeatMs))) return false;
       const event = { aim, locked: Boolean(locked), sequence: ++sequence };
       send(event);

@@ -108,9 +108,9 @@ only stroke direction and hand, so tennis did not know how strongly you swung.
   bots and old clients retain the previous medium-strength default.
 - A phone serve skips the opening 20% of the animation. It still needs
   actual racket contact; no hit is awarded just for detecting motion.
-- Solo play now shows both your view and the bot's view by default. **Play options
-  & practice → Show my view and the bot’s view** can turn it off; two human seats
-  retain both views.
+- Solo play opens with a full-width view from behind your player. Two human seats
+  share the TV in split screen. The standalone game offers an optional bot view
+  under **Play options & practice**.
 - Socket.IO tries WebSocket first with polling fallback. Controller help shows
   acknowledgement round-trip timing, measured on one clock. It excludes motion
   recognition and does **not** measure time to visible ball contact; standalone

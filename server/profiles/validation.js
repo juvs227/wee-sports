@@ -1,4 +1,6 @@
 import {playerCapacity} from '../../shared/protocol.js';
+import {isBowlingArena} from '../../shared/bowlingArenas.js';
+import {isTennisArena} from '../../shared/tennisArenas.js';
 import {BowlingMatch} from '../../src/bowling/match.ts';
 import {validSettledPins} from '../../src/bowling/rack.ts';
 import {ScoreSystem} from '../../src/Tennis/scoreSystem.ts';
@@ -68,8 +70,9 @@ export function checkpoint(sport, value) {
       if (!Number.isInteger(player.player) || player.player < 1 || player.player > playerCapacity('bowling')) fail('invalid-checkpoint');
       text(player.name, 80);
     }
-    keys(value.settings, ['aim', 'practice']);
+    keys(value.settings, ['aim', 'practice', 'arenaId']);
     if (!Number.isFinite(value.settings.aim) || Math.abs(value.settings.aim) > 1 ||
+        (value.settings.arenaId !== undefined && !isBowlingArena(value.settings.arenaId)) ||
         (value.settings.practice !== undefined && typeof value.settings.practice !== 'boolean')) fail('invalid-state');
     const ids = new Set();
     for (const pin of value.pins) {
@@ -87,8 +90,9 @@ export function checkpoint(sport, value) {
     keys(value.score, ['version', 'points', 'games', 'sets']);
     if (!Array.isArray(value.score.sets) || value.score.sets.length > 3) fail('invalid-checkpoint');
     for (const set of value.score.sets) keys(set, ['player1', 'player2']);
-    keys(value.settings, ['format', 'assistance', 'botDifficulty', 'timingAssist', 'autoMove', 'splitView']);
+    keys(value.settings, ['format', 'assistance', 'botDifficulty', 'timingAssist', 'autoMove', 'splitView', 'arenaId']);
     if (!['full', 'quick'].includes(value.settings.format) || !['beginner', 'standard'].includes(value.settings.assistance) ||
+        (value.settings.arenaId !== undefined && !isTennisArena(value.settings.arenaId)) ||
         (value.settings.splitView !== undefined && typeof value.settings.splitView !== 'boolean') ||
         !['beginner', 'standard'].includes(value.settings.botDifficulty) || typeof value.settings.timingAssist !== 'boolean' ||
         typeof value.settings.autoMove !== 'boolean') fail('invalid-state');

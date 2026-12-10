@@ -6,14 +6,14 @@
   <title>Wee Sports · Phone controller</title>
 </head>
 <body class="controller-page"><main id="controller-root">
-  <button id="back-to-play" class="primary controller-back" type="button" hidden>Back to play</button>
+  <button id="back-to-play" class="primary controller-back" type="button" hidden>Done</button>
   <header id="controller-header">
   <p class="play-eyebrow" id="room"></p>
   <h1 id="controller-title">Your racket</h1>
   <p id="connection" class="play-muted" role="status">Connecting…</p>
   </header>
   <section class="play-card" id="setup-panel">
-    <div class="play-card-heading"><h2>Motion settings</h2><span class="visually-hidden" id="setup-status" role="status">Set up your controller</span></div>
+    <div class="play-card-heading"><h2>Controller setup</h2><span class="visually-hidden" id="setup-status" role="status">Set up your controller</span></div>
     <label class="hand-label">Playing hand <select id="hand"><option>Right</option><option>Left</option></select></label>
     <p id="motion" role="status">Motion connects automatically. Reset only if readings drift.</p>
     <progress id="calibration-progress" max="1" value="0" aria-label="Calibration progress" hidden></progress>
@@ -21,36 +21,62 @@
     <p class="play-muted" id="setup-next">Optional adjustments for this phone.</p>
   </section>
   <details class="play-card strength-rehearsal" id="strength-panel" hidden>
-    <summary>Advanced: power tuning (optional)</summary>
+    <summary>Power tuning</summary>
     <p class="play-muted">Default power is ready for play. Only tune if normal swings feel too weak or too strong. Hold the phone upright in your playing hand. Try three relaxed forehands, then three backhands. Keep holding the phone and return to rest between swings.</p>
     <p id="strength-status" role="status">Default power works for normal play. Tuning is optional.</p>
     <progress id="strength-progress" max="6" value="0" aria-label="Power tuning progress" hidden></progress>
     <div class="buttons"><button id="tune-strength" type="button">Tune power</button><button id="skip-strength" type="button" class="subtle">Use default power</button></div>
     <small>Play pauses during tuning. These practice swings do not reach the game.</small>
   </details>
-  <section class="play-card play-state" id="play-panel" hidden aria-labelledby="play-title">
-    <div class="play-state__status"><span id="play-status" class="play-pill" role="status">Getting ready</span></div>
+  <section class="play-card play-state" id="play-panel" tabindex="-1" hidden aria-labelledby="play-title">
+    <div class="play-state__status">
+      <span id="play-status" class="play-pill" role="status">Getting ready</span>
+      <button id="toggle-settings" class="settings-toggle" type="button" aria-expanded="false"
+        aria-controls="controller-options setup-panel" hidden>Settings</button>
+    </div>
+    <div class="controller-stage">
     <div id="motion-visual" class="motion-visual" data-sport="tennis" aria-hidden="true">
-      <div class="motion-tv"><span></span><i></i></div>
-      <svg id="motion-object" class="motion-object" viewBox="0 0 140 180" fill="none">
+      <svg class="pin-deck" viewBox="0 0 180 158" fill="none">
+          <g fill="#e2eaf1" stroke="#9dacbc" stroke-width="1.5">
+            <path d="M120 16c-8 0-8 8-5 15 3 8 1 13-2 20-3 8-4 16-2 24h18c2-8 1-16-2-24-3-7-5-12-2-20 3-7 3-15-5-15Z"/>
+            <path d="M143 25c-7 0-7 7-4 13 2 7 0 12-2 17-3 7-4 13-2 20h16c2-7 1-13-2-20-2-5-4-10-2-17 3-6 3-13-4-13Z"/>
+          </g>
+          <path d="M117 37h6m-6 4h6m17 0h6m-6 4h6" stroke="#d75c64" stroke-width="2.5"/>
+      </svg>
+      <svg id="motion-object" class="motion-object" viewBox="0 0 180 158" fill="none">
+        <defs>
+          <linearGradient id="racket-frame" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+            <stop class="gear-highlight"/><stop offset=".55" class="gear-paint"/><stop offset="1" class="gear-shade"/>
+          </linearGradient>
+          <pattern id="racket-strings" width="7" height="7" patternUnits="userSpaceOnUse">
+            <path d="M7 0H0V7" stroke="#c5ebff" stroke-width="1.5"/>
+          </pattern>
+          <radialGradient id="ball-finish" cx=".28" cy=".21" r=".9">
+            <stop class="gear-highlight"/><stop offset=".38" class="gear-paint"/><stop offset=".72" class="gear-shade"/><stop offset="1" class="gear-shadow"/>
+          </radialGradient>
+        </defs>
         <g class="motion-racket">
-          <path d="M62 108h16l5 59a7 7 0 0 1-7 8H64a7 7 0 0 1-7-8l5-59Z" fill="var(--accent-bottom)"/>
-          <path d="m62 116-8-25m24 25 8-25" stroke="var(--accent-bottom)" stroke-width="7"/>
-          <ellipse cx="70" cy="54" rx="40" ry="48" fill="var(--surface)" stroke="var(--accent-bottom)" stroke-width="7"/>
-          <path d="M47 20v68m15-79v90m16-90v90m15-79v68M33 36h74M30 52h80M33 68h74M42 84h56" stroke="var(--accent-bottom)" stroke-opacity=".35" stroke-width="2"/>
-          <path d="m61 139 18 5m-19 6 20 5m-21 6 22 5" stroke="white" stroke-opacity=".6" stroke-width="3"/>
+          <g transform="rotate(34 85 83)">
+            <path d="M65 63 82 105h6l18-42M85 100v48" stroke="url(#racket-frame)" stroke-width="7" stroke-linejoin="round"/>
+            <ellipse cx="86" cy="48" rx="28" ry="37" class="racket-rim" fill="#173749" stroke-width="7"/>
+            <ellipse cx="86" cy="48" rx="27" ry="36" fill="url(#racket-strings)" stroke="url(#racket-frame)" stroke-width="4"/>
+            <rect x="79" y="108" width="12" height="42" rx="4" fill="url(#racket-frame)"/>
+            <path d="m80 113 10 5m-10 2 10 5m-10 2 10 5m-10 2 10 5m-10 2 10 5" stroke="#b1e6ff" stroke-width="2"/>
+          </g>
+          <circle cx="139" cy="113" r="13" fill="#c3e960"/>
+          <path d="M129 120c9-2 8-15 18-16" stroke="#f6fadf" stroke-width="2.5"/>
         </g>
         <g class="motion-ball">
-          <circle cx="70" cy="105" r="57" fill="var(--accent-bottom)"/>
-          <path d="M30 85c12-25 42-29 57-18" stroke="white" stroke-opacity=".28" stroke-width="9" stroke-linecap="round"/>
-          <circle cx="78" cy="82" r="7" fill="var(--accent-ink)"/><circle cx="96" cy="88" r="7" fill="var(--accent-ink)"/><circle cx="84" cy="106" r="9" fill="var(--accent-ink)"/>
+          <circle cx="77" cy="94" r="47" fill="url(#ball-finish)"/>
+          <path d="M38 101c-1-20 11-37 26-42" stroke="white" stroke-opacity=".45" stroke-width="3" stroke-linecap="round"/>
+          <g class="finger-holes"><ellipse cx="76" cy="64" rx="4" ry="3"/><ellipse cx="86" cy="66" rx="4" ry="3"/><ellipse cx="76" cy="74" rx="4" ry="3.5"/></g>
         </g>
       </svg>
     </div>
     <h2 id="play-title" aria-live="polite" aria-atomic="true">You’re ready</h2>
     <p id="play-help" class="play-muted">Watch the TV.</p>
     <p id="grip-cue" class="grip-cue" hidden>Screen up · top toward the TV · keep hold of your phone</p>
-    <button id="enable" class="primary">Allow motion</button>
+    </div>
     <p id="latest" class="swing-feedback" role="status"></p>
     <p id="play-notice" role="status" hidden></p>
     <button id="record" class="primary" disabled hidden>Resume motion</button>
@@ -64,23 +90,28 @@
       <label class="range-label" for="aim"><span id="aim-label">Aim</span> <output id="aim-value" for="aim">Center</output></label>
       <input id="aim" type="range" min="-1" max="1" step="0.05" value="0">
       <p id="tilt-help" class="play-muted" hidden>Tilt left or right to aim before you swing.</p>
-      <details class="shot-options" id="curve-buttons"><summary>Adjust curve</summary>
+      <details class="shot-options" id="curve-buttons"><summary>Curve and power</summary>
       <label class="range-label" for="spin">Curve <output id="spin-value" for="spin">Straight</output></label>
       <input id="spin" type="range" min="-1" max="1" step="0.05" value="0">
-      </details>
-      </div>
-      <div id="bowling-buttons"><details class="shot-options"><summary>Power</summary>
+
       <label class="range-label" for="power">Power <output id="power-value" for="power">70%</output></label>
       <input id="power" type="range" min="0" max="1" step="0.05" value="0.7">
-      </details><button id="roll" class="primary" disabled>Roll</button></div>
+      </details>
+      </div>
+      <div id="bowling-buttons"><button id="roll" class="primary shot-pad" disabled>Roll</button></div>
     </section>
     <section id="manual-controls" hidden aria-label="Tennis button controls">
-      <div class="buttons"><button id="forehand" class="primary">Forehand</button><button id="backhand">Backhand</button></div>
+      <button id="forehand" class="primary shot-pad">
+        <svg viewBox="0 0 36 26" aria-hidden="true"><path d="M3 23c5-12 13-16 27-16m-7-5 8 5-6 7"/></svg>Forehand
+      </button>
+      <button id="backhand" class="shot-pad">
+        <svg viewBox="0 0 36 26" aria-hidden="true"><path d="M33 23C28 11 20 7 6 7m7-5L5 7l6 7"/></svg>Backhand
+      </button>
     </section>
   </section>
   <div class="controller-toolbar">
-    <button id="use-buttons" class="settings-toggle">Use touch controls</button>
-    <button id="toggle-settings" class="settings-toggle" aria-expanded="false" aria-controls="controller-options setup-panel" hidden>Controller settings</button>
+    <button id="enable" class="primary">Allow motion</button>
+    <button id="use-buttons">Use touch controls</button>
   </div>
   <div id="controller-options">
   <button id="stop" class="subtle" hidden>Keep motion paused</button>

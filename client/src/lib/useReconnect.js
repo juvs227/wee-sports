@@ -3,7 +3,14 @@ import {EVENTS, PROTOCOL_VERSION} from '@wee/shared/protocol.js';
 import {clearToken, loadToken, saveToken} from './reconnect.js';
 import {request, socket} from './socket.js';
 
+import {withDefaultPlayerColors} from '../../../shared/playerColors.js';
+
 const pendingDepartures = new Map();
+
+function readRoom(snapshot) {
+  if (!snapshot.players?.some(player => !player.color || !player.racketColor || !player.ballColor)) return snapshot;
+  return {...snapshot, players: snapshot.players.map(withDefaultPlayerColors)};
+}
 
 /** Shared by the existing host/phone pages. Refreshing is not an explicit Leave. */
 export function useReconnect(role, code) {
@@ -27,7 +34,7 @@ export function useReconnect(role, code) {
       token.current = result.token;
       needsResume.current = false;
       setStorageWarning(!saveToken(role, code, result.token));
-      setSnapshot(result);
+      setSnapshot(readRoom(result));
       setReconnecting(false);
       setEnded(null);
       return true;
@@ -91,7 +98,7 @@ export function useReconnect(role, code) {
     }
     const update = next => {
       if (next?.code !== code || stopped || !token.current) return;
-      setSnapshot(previous => (previous ? {...previous, ...next} : previous));
+      setSnapshot(previous => (previous ? {...previous, ...readRoom(next)} : previous));
     };
     const disconnected = () => {
       if (!token.current || stopped) return;

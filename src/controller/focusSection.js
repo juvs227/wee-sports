@@ -1,11 +1,8 @@
-/** Keep a controller action visible even when its iframe grows inside a
- * scrolled phone page. The parent owns the final viewport position. */
+/** Moving between controller panels stays within this phone frame's viewport. */
 export function focusControllerSection(element, target = window) {
-  if (!element) return;
-  if (target.parent !== target) {
-    // Scrolling the child first can clip it while ResizeObserver expands the
-    // iframe. Report document coordinates and let only the phone page scroll.
-    const offset = Math.max(0, (element.getBoundingClientRect?.().top ?? 0) + (target.scrollY ?? 0));
-    target.parent.postMessage({type: 'wee:controller-focus', offset}, location.origin);
-  } else element.scrollIntoView?.({block: 'start', behavior: 'instant'});
+  if (!element || target.document?.hidden) return;
+  const frame = target.frameElement;
+  if (frame && !frame.getClientRects().length) return;
+  element.focus?.({preventScroll: true});
+  target.scrollTo?.({top: 0, behavior: 'instant'});
 }

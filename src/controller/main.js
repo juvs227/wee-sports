@@ -46,15 +46,6 @@ element('room').textContent =
 if (embedded)
   element('connection-help').textContent =
     'Your controller is connected through the homepage lobby.';
-if (embedded && window.ResizeObserver) {
-  new ResizeObserver(entries =>
-    post({
-      type: 'wee:controller-height',
-      height: Math.ceil(entries[0].target.getBoundingClientRect().height) + 2,
-    }),
-  ).observe(document.querySelector('main'));
-}
-
 let connected = !embedded;
 let lobbyPaused = embedded;
 let manuallyPaused = false;
@@ -124,6 +115,8 @@ let inputGeneration = null;
 let pendingRoll = null;
 let sensorUpdatedAt = 0;
 let settingsOpen = false;
+let settingsInMenu = false;
+let closeAfterMotionSetup = false;
 let playNotice = '';
 let setupError = '';
 let feedbackUntil = 0;
@@ -173,11 +166,16 @@ function renderTiming() {
 }
 renderTiming();
 function renderSport() {
-  element('controller-title').textContent = bowling
-    ? 'Your bowling ball'
-    : 'Your racket';
   element('tennis-settings').hidden = bowling;
   element('motion-visual').dataset.sport = bowling ? 'bowling' : 'tennis';
+}
+function renderGearColor(players) {
+  const seat = players?.find(candidate => candidate.slot === player - 1);
+  const color = (bowling ? seat?.ballColor : seat?.racketColor) ?? seat?.color;
+  const value = /^#[0-9a-f]{6}$/i.test(color) ? color : bowling ? '#6e47ad' : '#3b82f6';
+  const style = element('motion-visual').style;
+  if (style?.getPropertyValue('--gear-color') !== value)
+    style?.setProperty('--gear-color', value);
 }
 renderSport();
 const phoneFeedback = createPhoneFeedback({
@@ -228,6 +226,7 @@ const sdk = createMotionSDK({
     savedSetup = null;
     if (!userPaused) motionWanted = true;
     element('motion').textContent = 'Motion ready. Watch the TV.';
+    if (closeAfterMotionSetup) closeControllerSettings();
     controls();
     startMotion();
   },
@@ -250,13 +249,8 @@ const sdk = createMotionSDK({
     }
     if (sdkActive && !bowling && !tutorialActive())
       phoneFeedback.motion(sample, now);
-    if (tutorialActive()) {
-      const accelWithGravity = {
-        x: (sample.acceleration?.x ?? 0) + (sample.gravity?.x ?? 0),
-        y: (sample.acceleration?.y ?? 0) + (sample.gravity?.y ?? 0),
-        z: (sample.acceleration?.z ?? 0) + (sample.gravity?.z ?? 0),
-      };
-      const attempt = tutorialDetector?.push(sample, accelWithGravity);
+    if (sdkActive && tutorialActive()) {
+      const attempt = tutorialDetector?.push(sample, sample.gravity ?? sample.accelerationIncludingGravity);
       if (attempt)
         post({
           type: 'wee:tutorial-attempt',
@@ -384,7 +378,7 @@ function turnReady() {
 function currentAim() {
   return buttonMode ? Number(element('aim').value) : liveAim;
 }
-function publishAim() {
+function publishAim(touchCommitted = false) {
   aimStream.publish(
     lockedAim ?? currentAim(),
     lockedAim !== null,
@@ -394,6 +388,7 @@ function publishAim() {
       !document.hidden &&
       !settingsOpen &&
       (buttonMode || motionReady),
+    touchCommitted,
   );
 }
 function cancelArmedRoll() {
@@ -409,6 +404,8 @@ function tutorialActive() {
 function renderPlayState() {
   const setup = buttonMode || motionReady;
   setView('setup-panel', 'hidden', !settingsOpen);
+  for (const id of ['motion', 'calibrate', 'setup-next'])
+    setView(id, 'hidden', buttonMode);
   setView('controller-options', 'hidden', !settingsOpen);
   setView('play-panel', 'hidden', settingsOpen);
   setView('timing-details', 'hidden', bowling || !settingsOpen);
@@ -433,18 +430,14 @@ function renderPlayState() {
     rehearsal ? 'Cancel rehearsal' : 'Use default power',
   );
   setView('strength-progress', 'hidden', !rehearsal);
-  setView('controller-header', 'hidden', embedded && !settingsOpen);
-  setView('toggle-settings', 'hidden', settingsOpen);
+  setView('controller-header', 'hidden', embedded);
+  setView('controller-title', 'textContent', settingsOpen ? 'Controller settings' : 'Controller');
+  setView('toggle-settings', 'hidden', settingsOpen || settingsInMenu);
   setView('back-to-play', 'hidden', !settingsOpen);
   setView(
     'toggle-settings',
     'disabled',
     Boolean(rehearsal) || permissionPending,
-  );
-  setView(
-    'toggle-settings',
-    'textContent',
-    settingsOpen ? 'Back to play' : 'Settings',
   );
   setView('toggle-settings', 'ariaExpanded', String(settingsOpen));
   setView(
@@ -525,10 +518,9 @@ function renderPlayState() {
     help = 'Tap Resume motion to keep playing.';
   } else if (gameActive) {
     state = 'playing';
-    status = buttonMode ? 'Button controls' : 'Motion on';
-    title = buttonMode ? 'Tap to swing' : 'Swing to play';
-    help = 'Watch the TV.';
-    if (buttonMode) help = 'Watch the TV and choose your shot.';
+    status = buttonMode ? 'Touch controls' : 'Motion on';
+    title = 'Watch the TV.';
+    help = buttonMode ? '' : 'Hold your phone upright and swing to return the ball.';
     if (!bowling && tennisState?.practice) {
       title = 'Practice your return';
       help =
@@ -543,11 +535,11 @@ function renderPlayState() {
       const serving = tennisState.server === player;
       title = serving ? 'Your serve' : `P${tennisState.server} is serving`;
       help = serving
-        ? 'Swing when you’re ready to serve.'
+        ? buttonMode ? 'Tap a shot to serve.' : 'Swing when you’re ready to serve.'
         : 'Get ready to return. Watch the ball on the TV.';
       if (serving && tennisState.serveAttempt === 2) {
         title = 'Your second serve';
-        help = 'Take your time and swing comfortably.';
+        help = buttonMode ? 'Tap a shot to serve.' : 'Take your time and swing comfortably.';
       }
     }
     if (bowling) {
@@ -595,6 +587,9 @@ function renderPlayState() {
   }
   if (element('play-panel').dataset.state !== state)
     element('play-panel').dataset.state = state;
+  const view = settingsOpen ? 'settings' : setup ? 'play' : 'setup';
+  if (element('controller-root').dataset.view !== view)
+    element('controller-root').dataset.view = view;
   setView(
     'play-notice',
     'hidden',
@@ -647,11 +642,11 @@ function renderPlayState() {
     'hidden',
     !bowling || buttonMode || !setup || state !== 'playing',
   );
-  setView('use-buttons', 'hidden', buttonMode || settingsOpen);
+  setView('use-buttons', 'hidden', buttonMode || (setup && !settingsOpen));
   setView(
     'enable',
     'hidden',
-    settingsOpen || (setup && !buttonMode) || (enabled && !buttonMode),
+    buttonMode ? !settingsOpen : enabled || motionReady,
   );
   setView('enable', 'textContent', buttonMode ? 'Use motion' : 'Allow motion');
   setView('bowling-buttons', 'hidden', !buttonMode);
@@ -692,9 +687,6 @@ function controls() {
   element('setup-next').textContent =
     'Motion connects automatically. Reset only if your phone drifts.';
   element('enable').disabled = permissionPending;
-  element('enable').textContent = enabled
-    ? 'Retry motion access'
-    : 'Enable motion';
   element('calibrate').disabled = permissionPending;
   element('calibrate').textContent = motionReady
     ? 'Reset motion setup'
@@ -814,9 +806,7 @@ function send(label, power = 0.5, recognitionMs, placement) {
 element('forehand').onclick = () => send('Forehand');
 element('backhand').onclick = () => send('Backhand');
 function roll(power, measuredSpin = null) {
-  console.log("inside roll function");
-  if (!turnReady() || document.hidden) return;
-  console.log("past turn ready guard");
+  if (!turnReady() || settingsOpen || rehearsal || document.hidden) return;
   const aim = lockedAim ?? currentAim();
   cancelArmedRoll();
   const event = {
@@ -827,7 +817,6 @@ function roll(power, measuredSpin = null) {
     spin: measuredSpin ?? Number(element('spin').value),
   };
   pendingRoll = {id: event.id, turnKey: bowlingTurn, at: performance.now()};
-  console.log("Posting roll event: ", event);
   post({type: 'wee:player-roll', event});
   element('delivery').textContent = 'Sending your roll…';
   element('latest').textContent =
@@ -866,6 +855,9 @@ for (const id of ['aim', 'spin', 'power']) {
     }
   };
 }
+element('aim').onchange = () => {
+  if (buttonMode) publishAim(true);
+};
 function stop(
   message = 'Motion paused. Tap Resume motion when you are ready.',
   user = false,
@@ -995,6 +987,14 @@ window.addEventListener('message', event => {
   )
     return;
   const data = event.data;
+  if (data?.type === 'wee:open-controller-settings') {
+    openControllerSettings();
+    return;
+  }
+  if (data?.type === 'wee:close-controller-settings') {
+    closeControllerSettings(false);
+    return;
+  }
   if (data?.type === 'wee:controller-intent') {
     const selected =
       data.mode === 'touch' ||
@@ -1127,6 +1127,12 @@ window.addEventListener('message', event => {
   }
   if (data?.type !== 'wee:lobby-state' || typeof data.paused !== 'boolean')
     return;
+  settingsInMenu = data.settingsInMenu === true;
+  if (settingsOpen && (
+    (data.phase && data.phase !== lobbyPhase) ||
+    data.gameId !== tennisGameId ||
+    (data.sport && (data.sport === 'bowling') !== bowling)
+  )) closeControllerSettings();
   const generation = data.generation ?? data.inputGeneration;
   if (
     (generation !== undefined && generation !== inputGeneration) ||
@@ -1168,6 +1174,7 @@ window.addEventListener('message', event => {
     // already verified controller mode without dropping it to an unset state.
     lastSetup = undefined;
   }
+  renderGearColor(data.players);
   publishHandedness();
   if (data.gameId !== tennisGameId || (gameActive && !data.playing)) {
     // A returned match cannot keep a pending roll or an open tuning panel
@@ -1290,7 +1297,10 @@ async function activateMotion(reusePermission = false) {
     }
   }
 }
-element('enable').onclick = () => activateMotion();
+element('enable').onclick = () => {
+  closeAfterMotionSetup = settingsOpen;
+  return activateMotion();
+};
 element('calibrate').onclick = async () => {
   if (rehearsal) finishRehearsal('Rehearsal stopped for recalibration.');
   await activateMotion(enabled && recentReadings());
@@ -1301,21 +1311,27 @@ element('record').onclick = () => {
   startMotion();
 };
 element('stop').onclick = () => stop(undefined, true);
-element('toggle-settings').onclick = () => {
-  if (rehearsal) return;
-  settingsOpen = !settingsOpen;
-  if (settingsOpen) stop('Motion pauses while controller settings are open.');
-  else startMotion();
+function openControllerSettings() {
+  if (settingsOpen) return;
+  settingsOpen = true;
+  stop('Motion pauses while controller settings are open.');
   controls();
-  focusControllerSection(element(settingsOpen ? 'back-to-play' : 'play-panel'));
-};
-element('back-to-play').onclick = () => {
+  focusControllerSection(element('back-to-play'));
+}
+function closeControllerSettings(notify = true) {
+  if (!settingsOpen) return;
+  closeAfterMotionSetup = false;
   if (rehearsal) finishRehearsal('Your controller is ready.');
   settingsOpen = false;
   startMotion();
   controls();
-  focusControllerSection(element('play-panel'));
-};
+  if (notify) {
+    post({type: 'wee:controller-settings-closed'});
+    focusControllerSection(element('play-panel'));
+  }
+}
+element('toggle-settings').onclick = openControllerSettings;
+element('back-to-play').onclick = () => closeControllerSettings();
 element('use-buttons').onclick = () => {
   controllerIntentMode = 'touch';
   post({type: 'wee:controller-mode', mode: 'touch'});
@@ -1324,11 +1340,14 @@ element('use-buttons').onclick = () => {
   if (rehearsal)
     finishRehearsal('Rehearsal stopped. Button controls use default strength.');
   stop(undefined, true);
+  sdk.setDetector(null);
+  sdk.stop();
+  enabled = false;
+  motionReady = false;
   element('calibration-progress').hidden = true;
   buttonMode = true;
-  settingsOpen = false;
+  closeControllerSettings();
   lastSetup = undefined;
-  element('bowling-buttons').open = true;
   element('motion').textContent = bowling
     ? 'Button controls ready. Set aim, curve and power, then Roll ball on your turn.'
     : 'Button controls ready. Use Forehand and Backhand when the match starts.';

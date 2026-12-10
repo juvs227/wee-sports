@@ -8,6 +8,7 @@ import {DIAGNOSTICS_PROBE} from '../../shared/diagnostics.js';
 import {createControllerCapabilities} from '../../shared/controllerCapabilities.js';
 import {createGameServer} from './app.js';
 import {RoomStore} from './RoomStore.js';
+import {finishPregameOnPhones} from '../tests/pregame.js';
 
 test('relay diagnostics require membership, are rate-limited and expose only opted-in local stages', async t => {
   let now = 1000;
@@ -32,9 +33,7 @@ test('relay diagnostics require membership, are rate-limited and expose only opt
   await send(phone, EVENTS.PLAYER_SETUP, {setup: 'buttons'});
   await send(phone, EVENTS.PLAYER_READY, {ready: true, skipTutorial: true});
   await send(phone, EVENTS.PLAYER_START, {});
-  now += 5000; store.finishCountdown(room.code);
-  await send(phone, EVENTS.PLAYER_READY, {ready: true});
-  await send(phone, EVENTS.TUTORIAL_VOTE, {watch: false});
+  await finishPregameOnPhones(store, room.code, [phone], ms => {now += ms;});
   assert.equal((await send(phone, DIAGNOSTICS_PROBE, {enabled: true})).ok, true);
   assert.equal((await send(phone, DIAGNOSTICS_PROBE, {enabled: true})).error, 'rate-limited');
   const lobby = store.lobby(room.code);
@@ -43,14 +42,22 @@ test('relay diagnostics require membership, are rate-limited and expose only opt
   store.setGameState(tv.id, {gameId:lobby.gameId, phase:'ready',currentPlayer:1,frame:1});
   const delivered = once(tv, EVENTS.GAME_AIM, {signal: AbortSignal.timeout(2000)});
   phone.emit(EVENTS.PLAYER_AIM, aim); await delivered;
-  phone.emit(EVENTS.PLAYER_AIM, {...aim, seq: 2}); // Same server tick: deliberately rate-limited.
+  // The final lock arrives inside the previous preview's relay interval.
+  const settled = once(tv, EVENTS.GAME_AIM, {signal: AbortSignal.timeout(1000)});
+  phone.emit(EVENTS.PLAYER_AIM, {...aim, seq: 2, aim: .6, locked: true});
+  const [finalAim] = await settled;
+  assert.equal(finalAim.seq, 2);
+  assert.equal(finalAim.aim, .6);
+  assert.equal(finalAim.locked, true);
   await delay(1050);
   const result = await send(phone, DIAGNOSTICS_PROBE, {enabled: true});
   assert.equal(result.transport, 'websocket');
-  assert.equal(result.diagnostics.counters['aim.relayed'], 1);
+  assert.equal(result.diagnostics.counters['aim.relayed'], 2);
   assert.equal(result.diagnostics.counters['aim.rateLimited'], 1);
-  assert.equal(result.diagnostics.timings['aim.serverProcessingMs'].count, 2);
+  assert.equal(result.diagnostics.timings['aim.serverProcessingMs'].count, 3);
   assert.equal(result.diagnostics.traces[0].id, 'p1.aim.1');
+  const queued = result.diagnostics.traces.find(trace => trace.id === 'p1.aim.2').stages;
+  assert.ok(queued.serverRelayed - queued.serverReceived >= 6, 'trace includes time waiting for the 12 ms relay slot');
   const encoded = JSON.stringify(result);
   for (const privateValue of [seat.token, room.token, 'PrivateName']) assert.equal(encoded.includes(privateValue), false);
   await send(phone, DIAGNOSTICS_PROBE, {enabled: false});

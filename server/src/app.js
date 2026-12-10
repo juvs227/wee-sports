@@ -149,24 +149,40 @@ export function createGameServer({ store = new RoomStore(), origins = [], tickMs
       });
     }
     let lastInputNotice = 0;
-    for (const [event, kind, outbound] of [[EVENTS.PLAYER_AIM, 'aim', EVENTS.GAME_AIM]]) {
-      socket.on(event, payload => {
-        const receivedAt = diagnosticClients.size ? performance.now() : undefined;
-        const result = store.continuousTarget(socket.id, payload, kind);
-        if (!result.ok) {
-          recordRelay(socket, null, kind, null, receivedAt, result.error === 'rate-limited' ? 'rateLimited' : 'rejected');
-          if (Date.now() - lastInputNotice > 1000 && result.error !== 'rate-limited') {
-            lastInputNotice = Date.now(); socket.volatile.emit(EVENTS.INPUT_STATUS, {kind, error: result.error});
-          }
-          return;
-        }
-        const host = io.sockets.sockets.get(result.hostSocketId);
-        if (host?.connected && host.conn.transport.writable) {
-          host.volatile.emit(outbound, result.event);
-          recordRelay(socket, host, kind, `p${result.event.player}.${kind}.${result.event.seq}`, receivedAt, 'relayed');
-        } else recordRelay(socket, host, kind, null, receivedAt, 'transportDropped');
-      });
+    let pendingAim = null, aimTimer = null;
+    function clearPendingAim() {
+      clearTimeout(aimTimer);
+      aimTimer = null;
+      pendingAim = null;
     }
+    function relayAim(payload, receivedAt, flushPending = false) {
+      const result = store.continuousTarget(socket.id, payload, 'aim', flushPending);
+      if (!result.ok) {
+        if (result.error === 'rate-limited') {
+          recordRelay(socket, null, 'aim', null, receivedAt, 'rateLimited');
+          pendingAim = {payload, receivedAt};
+          aimTimer ??= setTimeout(() => {
+            const latest = pendingAim;
+            clearPendingAim();
+            if (!closing && socket.connected) relayAim(latest.payload, latest.receivedAt, true);
+          }, result.retryAfterMs);
+        } else {
+          recordRelay(socket, null, 'aim', null, receivedAt, 'rejected');
+          if (!flushPending && Date.now() - lastInputNotice > 1000) {
+            lastInputNotice = Date.now(); socket.volatile.emit(EVENTS.INPUT_STATUS, {kind: 'aim', error: result.error});
+          }
+        }
+        return;
+      }
+      clearPendingAim();
+      const host = io.sockets.sockets.get(result.hostSocketId);
+      if (host?.connected && host.conn.transport.writable) {
+        host.volatile.emit(EVENTS.GAME_AIM, result.event);
+        recordRelay(socket, host, 'aim', `p${result.event.player}.aim.${result.event.seq}`, receivedAt, 'relayed');
+      } else recordRelay(socket, host, 'aim', null, receivedAt, 'transportDropped');
+    }
+    socket.on(EVENTS.PLAYER_AIM, payload => relayAim(payload, diagnosticClients.size ? performance.now() : undefined));
+    socket.on('disconnect', clearPendingAim);
     socket.on(EVENTS.PLAYER_ACTION_STATUS, (payload, ack) => reply(ack, store.actionStatus(socket.id, payload)));
     socket.on(EVENTS.HOST_RESTORE, (payload, ack) => {
       try {
@@ -218,6 +234,11 @@ export function createGameServer({ store = new RoomStore(), origins = [], tickMs
       const result = store.startGame(socket.id);
       reply(ack, result);
       if (result.ok) broadcast(result.code);
+    });
+    socket.on(EVENTS.PLAYER_ARENA_SET, (payload, ack) => {
+      const result = store.setArena(socket.id, payload);
+      if (result.ok && result.changed) broadcast(result.code);
+      reply(ack, result);
     });
     socket.on(EVENTS.PLAYER_READY, (payload, ack) => {
       const result = store.setReady(socket.id, payload);
