@@ -1,5 +1,8 @@
 # User Manual
 
+## Final Demo
+[Link to Wee Sports Final Release Video](https://drive.google.com/file/d/1Jv-k3vTDmRtVVob6--udBJQ5AIgtk8bG/view?usp=sharing)
+
 ## Choose Tennis or Bowling on the TV
 Select the game you want to play.
 
